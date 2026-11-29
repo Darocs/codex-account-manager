@@ -34,6 +34,7 @@ function Invoke-Button($window, [string]$name) {
     $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
 }
 function Test-EntryPoint([string]$path) {
+    Write-Output ("Testing launch via " + [IO.Path]::GetFileName($path))
     $app = Start-Process -FilePath $path -PassThru -WindowStyle Hidden
     $limit = [DateTime]::UtcNow.AddSeconds(60)
     do {
@@ -44,13 +45,17 @@ function Test-EntryPoint([string]$path) {
     } until ($app.MainWindowHandle -ne [IntPtr]::Zero)
     $window = [System.Windows.Automation.AutomationElement]::FromHandle($app.MainWindowHandle)
     Invoke-Button $window 'Меню приложения'
-    $condition = [System.Windows.Automation.AndCondition]::new(
-        [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ProcessIdProperty,$app.Id),
-        [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty,'Выйти из менеджера'))
+    $processWindows = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ProcessIdProperty,$app.Id)
+    $commandName = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty,'Выйти из менеджера')
     $limit = [DateTime]::UtcNow.AddSeconds(8)
+    $quit = $null
     do {
         Start-Sleep -Milliseconds 100
-        $quit = [System.Windows.Automation.AutomationElement]::RootElement.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$condition)
+        $windows = [System.Windows.Automation.AutomationElement]::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children,$processWindows)
+        foreach ($candidate in $windows) {
+            $quit = $candidate.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$commandName)
+            if ($quit) { break }
+        }
     } until ($quit -or [DateTime]::UtcNow -gt $limit)
     if (!$quit) { throw 'Quit command missing from the application menu' }
     $quit.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
