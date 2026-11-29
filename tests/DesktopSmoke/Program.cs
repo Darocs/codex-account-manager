@@ -133,11 +133,19 @@ internal static partial class Program
             finally { Environment.SetEnvironmentVariable("CODEX_HOME",previousHome); }
             if(args.Contains("--live-draft"))
             {
+                int targetPid=0;
+                int targetArg=Array.IndexOf(args,"--target-account");
+                if(targetArg>=0){
+                    var target=Guid.Parse(args[targetArg+1]);targetPid=int.Parse(args[targetArg+2]);
+                    var recipient=second with {CodexId=target};
+                    vm.Put(recipient,false);vm.Select(recipient);Pump();
+                    Nodes<ComboBox>(shell).Single().SelectedIndex=1;Pump();
+                }
                 Click(shell,"Продолжить в Codex");
-                CheckDraft(shell,sample);
+                CheckDraft(shell,sample,targetPid);
                 Nodes<ComboBox>(shell).Single().SelectedIndex=2;
                 Click(shell,"Продолжить в Codex");
-                CheckDraft(shell,longSample);
+                CheckDraft(shell,longSample,targetPid);
             }
             Click(shell,"Архив проекта");
             var menu=Nodes<Button>(shell).Single(b=>Equals(b.Content,"Архив проекта")).ContextMenu;
@@ -159,7 +167,7 @@ internal static partial class Program
         using var file=File.Create(Path.Combine(Path.GetTempPath(),"cam-rc4-"+theme+".png"));encoder.Save(file);
     }
     static void Check(bool ok,string name){if(!ok)throw new Exception(name);Console.WriteLine("PASS "+name);}
-    static void CheckDraft(Window shell,string sample)
+    static void CheckDraft(Window shell,string sample,int targetPid)
     {
         var until=DateTime.UtcNow.AddSeconds(65);
         bool success=false;
@@ -182,7 +190,7 @@ internal static partial class Program
             foreach(var process in WindowsDesktop.Running(pkg))
             using(process)
             {
-                if(process.MainWindowHandle==IntPtr.Zero)continue;
+                if(process.MainWindowHandle==IntPtr.Zero || (targetPid!=0 && process.Id!=targetPid))continue;
                 var window=AutomationElement.FromHandle(process.MainWindowHandle);
                 var edits=window.FindAll(TreeScope.Descendants,new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Edit));
                 foreach(AutomationElement edit in edits)
