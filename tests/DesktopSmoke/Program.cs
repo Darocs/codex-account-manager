@@ -27,9 +27,12 @@ internal static partial class Program
             File.WriteAllText(portable,"test");File.WriteAllText(moved,"test");
             Check(DesktopShortcut.EnsurePortable(redirected,portable) && DesktopShortcut.EnsurePortable(redirected,moved),"portable shortcut follows the executable to its new location");
             dynamic links=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell",true)!)!;
-            dynamic shortcut=links.CreateShortcut(Directory.GetFiles(redirected,"*.lnk").Single());
+            string userLink=Directory.GetFiles(redirected,"*.lnk").Single();
+            string inspectionLink=Path.Combine(root,"inspection.lnk");
+            File.Copy(userLink,inspectionLink);
+            dynamic shortcut=links.CreateShortcut(inspectionLink);
             Check((string)shortcut.TargetPath==moved && (string)shortcut.WorkingDirectory==root,"desktop shortcut in a redirected Unicode folder targets the new EXE");
-            shortcut.Description="User shortcut";shortcut.Save();
+            shortcut.Description="User shortcut";shortcut.Save();File.Copy(inspectionLink,userLink,true);
             Check(!DesktopShortcut.EnsurePortable(redirected,portable),"preserve an independently edited shortcut");
             System.Runtime.InteropServices.Marshal.FinalReleaseComObject(shortcut);System.Runtime.InteropServices.Marshal.FinalReleaseComObject(links);
             Task.Run(()=>TransferChecks.Run(root,args.Contains("--live-transfer"))).GetAwaiter().GetResult();

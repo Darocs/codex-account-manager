@@ -36,8 +36,10 @@ internal sealed partial class Shell
         brand.Children.Add(captionVersion);
         var brandMenu=new ContextMenu();
         void Command(string label,Action invoke){var m=new MenuItem{Header=label};m.Click+=(_,_)=>invoke();brandMenu.Items.Add(m);}
-        var appMenu=Button("",()=>brandMenu.IsOpen=true);appMenu.Content=brand;appMenu.ContextMenu=brandMenu;brandMenu.PlacementTarget=appMenu;
-        brandMenu.Opened+=(_,_)=>{brandMenu.Items.Clear();Command(T("Подробная диагностика","Diagnostic details"),TechnicalDetails);Command(T("Лицензии компонентов","Third-party notices"),Notices);Command(T("Выйти из менеджера","Quit manager"),Quit);};
+        void PopulateMenu(){brandMenu.Items.Clear();Command(T("Подробная диагностика","Diagnostic details"),TechnicalDetails);Command(T("Лицензии компонентов","Third-party notices"),Notices);Command(T("Выйти из менеджера","Quit manager"),Quit);}
+        PopulateMenu();
+        var appMenu=Button("",()=>{PopulateMenu();brandMenu.IsOpen=true;});appMenu.Content=brand;appMenu.ContextMenu=brandMenu;brandMenu.PlacementTarget=appMenu;
+        appMenu.ContextMenuOpening+=(_,_)=>PopulateMenu();
         appMenu.HorizontalAlignment=HorizontalAlignment.Left;appMenu.Background=Brushes.Transparent;appMenu.BorderThickness=new Thickness(0);appMenu.Padding=new Thickness(0);appMenu.Margin=new Thickness(0);
         appMenu.ToolTip=T("Меню приложения","Application menu");AutomationProperties.SetName(appMenu,T("Меню приложения","Application menu"));WindowChrome.SetIsHitTestVisibleInChrome(appMenu,true);bar.Children.Add(appMenu);
         StateChanged+=(_,_)=>UpdateCaption();
