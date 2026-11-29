@@ -70,6 +70,12 @@ internal static partial class Program
             }),DispatcherPriority.ApplicationIdle);Pump();
             if(failure!=null)throw failure;
             Click(shell,"Настройки");Shot(shell,theme+"-settings");
+            shell.Height=550;Pump();
+            var scroll=Nodes<ScrollViewer>(shell).First(v=>v.ScrollableHeight>0 && v.ComputedVerticalScrollBarVisibility==Visibility.Visible);
+            var bar=Nodes<ScrollBar>(scroll).First(b=>b.Orientation==Orientation.Vertical && b.IsVisible);
+            Check(Math.Abs(bar.ActualWidth-12)<1 && Nodes<Thumb>(bar).Any(),$"themed scrollbar (width {bar.ActualWidth}, desired {bar.Width}, thumbs {Nodes<Thumb>(bar).Count()}, panel {scroll.ActualWidth})");
+            scroll.ScrollToBottom();Pump();Check(scroll.VerticalOffset>0,"settings panel scrolls to the last row");
+            Shot(shell,theme+"-settings-scroll");scroll.ScrollToTop();shell.Height=720;Pump();
             Click(shell,"Другие настройки");Shot(shell,theme+"-advanced");
             var selector=Nodes<ComboBox>(shell).Single();selector.IsDropDownOpen=true;Pump();Shot(shell,theme+"-shortcuts");selector.IsDropDownOpen=false;selector.SelectedIndex=3;Shot(shell,theme+"-custom");
             Click(shell,"Назад к настройкам");Click(shell,"Перенос между устройствами");Shot(shell,theme+"-transfer");

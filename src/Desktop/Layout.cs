@@ -52,7 +52,7 @@ internal sealed partial class Shell
         status.Margin=new Thickness(0,6,0,0);DockPanel.SetDock(status,Dock.Bottom);right.Children.Add(status);
         var statusStyle=new Style(typeof(TextBlock));var empty=new Trigger{Property=TextBlock.TextProperty,Value=""};empty.Setters.Add(new Setter(VisibilityProperty,Visibility.Collapsed));statusStyle.Triggers.Add(empty);status.Style=statusStyle;
         DockPanel.SetDock(footer,Dock.Bottom);right.Children.Add(footer);
-        right.Children.Add(new ScrollViewer{Content=page,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled});
+        right.Children.Add(new ScrollViewer{Style=(Style)FindResource("AppScrollViewer"),Content=page,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled});
     }
     private void UpdateCaption()
     {

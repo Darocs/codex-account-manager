@@ -44,7 +44,7 @@ internal sealed partial class Shell
         const string filter="CAM transfer|*.camtransfer";int generation=archiveGeneration,viewGeneration=transferViewGeneration;
         WindowsDesktop.EnsurePrivateHome();
         string user=Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        string home=Environment.GetEnvironmentVariable("CODEX_HOME")??Path.Combine(user,".codex");
+        string home=WindowsDesktop.AccountHome(vm.Current?.CodexId);
         string root=Path.Combine(home,"skills");
         try{
             string? path=null,phrase=null;
@@ -86,7 +86,7 @@ internal sealed partial class Shell
                 try{
                     if(i.Kind=="mcp-manual"){manual.Add(i.Name);continue;}
                     if(i.Kind=="skill"){if(Directory.Exists(Path.Combine(user,".agents","skills",i.Name)) || !TransferBundle.InstallSkill(root,i)){skipped++;continue;}}
-                    else{if(TransferBundle.Configured(home,i)){skipped++;continue;}await RegisterExtension(i,closing.Token);}
+                    else{if(TransferBundle.Configured(home,i)){skipped++;continue;}await RegisterExtension(i,closing.Token,home);}
                     applied++;
                 }catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or InvalidOperationException or System.ComponentModel.Win32Exception or OperationCanceledException){failed.Add(i.Name);}
             }
@@ -135,7 +135,7 @@ internal sealed partial class Shell
         return options.Where(x=>x.Check.IsChecked==true).Select(x=>x.Item).ToList();
     }
 
-    internal static async Task RegisterExtension(TransferItem i,CancellationToken ct)
+    internal static async Task RegisterExtension(TransferItem i,CancellationToken ct,string? home=null)
     {
         var package=WindowsDesktop.Find()??throw new InvalidOperationException("MISSING_CODEX");
         string exe=Path.Combine(Path.GetDirectoryName(package.Exe)!,"resources","codex.exe");
@@ -143,6 +143,7 @@ internal sealed partial class Shell
         string[] args=i.Kind=="plugin"?["plugin","add",i.Name]:["mcp","add",i.Name,"--url",i.Endpoint!];
         foreach(var s in args)info.ArgumentList.Add(s);
         if(i.TokenVariable!=null){info.ArgumentList.Add("--bearer-token-env-var");info.ArgumentList.Add(i.TokenVariable);}
+        if(home!=null)info.Environment["CODEX_HOME"]=home;
         info.Environment["CI"]="1";
         using var p=Process.Start(info)??throw new IOException();
         p.StandardInput.Close();var stdout=p.StandardOutput.BaseStream.CopyToAsync(Stream.Null);var stderr=p.StandardError.BaseStream.CopyToAsync(Stream.Null);

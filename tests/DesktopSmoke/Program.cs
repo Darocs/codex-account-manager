@@ -58,7 +58,7 @@ internal static partial class Program
                 try
                 {
                     var dialog=app.Windows.Cast<Window>().Single(w=>w!=shell);
-                    var fields=Nodes<TextBox>(dialog).ToArray();
+                    Nodes<ComboBox>(dialog).Single().SelectedItem="Основной аккаунт Codex";
                     Nodes<TextBox>(dialog).Single(f=>AutomationProperties.GetName(f)=="Название профиля").Text="Smoke";Nodes<CheckBox>(dialog).Single().IsChecked=false;
                     Click(dialog,"Выбор аватара",false);
                     app.Dispatcher.BeginInvoke(new Action(()=>{
@@ -73,6 +73,18 @@ internal static partial class Program
             Pump();
             if(dialogError!=null || store.Read().Profiles.Single() is not {Name:"Smoke",Avatar:"⚙️"})throw new Exception("Profile editor failed: "+dialogError);
             Console.WriteLine("PASS add current Windows profile through WPF dialog");
+            Click(shell,"Добавить аккаунт",false);
+            app.Dispatcher.BeginInvoke(new Action(()=>{
+                var editor=app.Windows.Cast<Window>().Single(w=>w.Owner==shell);
+                Nodes<TextBox>(editor).Single(f=>AutomationProperties.GetName(f)=="Название профиля").Text="Second Codex";
+                Nodes<CheckBox>(editor).Single().IsChecked=false;Click(editor,"Сохранить",false);
+            }),DispatcherPriority.ApplicationIdle);Pump();
+            var accounts=store.Read().Profiles;
+            var second=accounts.Single(p=>p.CodexId.HasValue);
+            Check(accounts.Count==2 && accounts.All(p=>p.Sid==second.Sid),"two Codex accounts in one Windows session through the editor");
+            var model=(ShellViewModel)shell.DataContext;
+            model.Select(second);Check(store.Read().Preferences.SelectedCodexId==second.CodexId && model.Current==second,"selected tray profile survives reload");
+            model.Select(accounts.Single(p=>p.CodexId==null));
             Click(shell,"Настройки");Click(shell,"Светлая");Click(shell,"Сохранить настройки");
             Click(shell,"Другие настройки");
             var keys=Nodes<ComboBox>(shell).Single();Check(keys.Items.Count==4 && keys.Items.Contains("Своё сочетание…"),"shortcut presets plus custom capture");

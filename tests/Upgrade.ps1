@@ -23,7 +23,7 @@ try {
     $actual = $shell.CreateShortcut($shortcut).TargetPath
     if ([IO.Path]::GetFullPath($actual) -ne [IO.Path]::GetFullPath($target)) { throw 'Incorrect Start menu target' }
     if (!(Test-Path -LiteralPath $desktopLink) -or $shell.CreateShortcut($desktopLink).TargetPath -ne $target) { throw 'Incorrect desktop shortcut after upgrade' }
-    Write-Output 'PASS MSI upgrade from RC 4, Start menu and desktop targets'
+    Write-Output 'PASS MSI upgrade from RC 5, Start menu and desktop targets'
 } finally {
     if ($installed) { Install '/x' $installed }
 }

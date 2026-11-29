@@ -3,7 +3,7 @@ using System.Text.RegularExpressions;
 
 namespace AccountManager.Core;
 
-public sealed record Profile(string Sid, string Name, string Color, string Avatar);
+public sealed record Profile(string Sid, string Name, string Color, string Avatar, Guid? CodexId = null);
 public sealed record Appearance(string Theme = "System", string Language = "ru");
 public sealed record Preferences
 {
@@ -16,6 +16,7 @@ public sealed record Preferences
     public bool WarnTasks { get; init; } = true;
     public string Hotkey { get; init; } = "Off";
     public bool LogErrors { get; init; } = true;
+    public Guid? SelectedCodexId { get; init; }
     public string? HistoryPath { get; init; }
 }
 public sealed record Catalog(int Schema, List<Profile> Profiles, Preferences Preferences)
@@ -27,7 +28,9 @@ public sealed record Catalog(int Schema, List<Profile> Profiles, Preferences Pre
             Profiles.Any(p => p is null || !ValidSid(p.Sid) || string.IsNullOrWhiteSpace(p.Name) ||
                 p.Name.Length > 64 || p.Name.Any(char.IsControl) || p.Avatar is null || p.Avatar.Length is < 1 or > 8 ||
                 p.Avatar.Any(char.IsControl) || p.Color is null || !Regex.IsMatch(p.Color, "^#[0-9a-fA-F]{6}$")) ||
-            Profiles.Select(p => p.Sid).Distinct().Count() != Profiles.Count ||
+            Profiles.Any(p => p.CodexId == Guid.Empty) ||
+            Profiles.Select(p => (p.Sid,p.CodexId)).Distinct().Count() != Profiles.Count ||
+            (Preferences.SelectedCodexId is Guid selected && !Profiles.Any(p => p.CodexId == selected)) ||
             (Preferences.Hotkey != "Off" && !ManagerHotkey.TryParse(Preferences.Hotkey, out _)))
             throw new InvalidDataException("Invalid catalog");
         ValidateAppearance(Preferences.Appearance);
@@ -84,7 +87,7 @@ public interface IDesktop
 {
     string CurrentSid { get; }
     bool ExistsUser(string sid);
-    Task OpenAsync();
+    Task OpenAccountAsync(Guid? id,CancellationToken token=default);
     void RequestUserSelection();
 }
 public enum Transition { Opened, CurrentSession, AwaitingWindowsSignIn }
@@ -99,7 +102,7 @@ public sealed class ProfileSwitcher(IDesktop desktop)
             return Transition.AwaitingWindowsSignIn;
         }
         if (!openCurrent) return Transition.CurrentSession;
-        await desktop.OpenAsync();
+        await desktop.OpenAccountAsync(profile.CodexId);
         return Transition.Opened;
     }
 }

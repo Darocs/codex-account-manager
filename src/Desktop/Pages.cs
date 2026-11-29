@@ -19,25 +19,29 @@ internal sealed partial class Shell
 
         string manual=T("Указать другого пользователя…","Enter another user…");
         string create=T("Создать пользователя в Windows…","Create a Windows user…");
-        var selector=Choices(original==null?LocalUsers.Available(current).Append(manual).Append(create):[account],account);
+        string isolated=T("Новый аккаунт Codex в этом сеансе","New Codex account in this session");
+        string primary=T("Основной аккаунт Codex","Default Codex account");
+        List<string> Modes()=>[isolated,primary,..LocalUsers.Available(current).Where(u=>u!=current),manual,create];
+        string initial=original==null || original.CodexId!=null?isolated:original.Sid==vm.CurrentSid?primary:account;
+        var selector=Choices(original==null?Modes():[initial],initial);
         selector.IsEnabled=original==null;selector.HorizontalAlignment=HorizontalAlignment.Stretch;selector.Height=42;selector.Margin=new Thickness(0,7,0,22);
-        fields.Children.Add(Text(T("Пользователь Windows","Windows user"),13,"Quiet"));fields.Children.Add(selector);
+        fields.Children.Add(Text(T("Профиль для входа","Sign-in profile"),13,"Quiet"));fields.Children.Add(selector);
         var user=new TextBox{Visibility=Visibility.Collapsed,Text=account};
         System.Windows.Automation.AutomationProperties.SetName(user,T("Имя пользователя Windows","Windows account name"));fields.Children.Add(user);
         selector.SelectionChanged+=(_,_)=>{
             if(selector.SelectedItem is not string choice)return;
             if(choice==create){
-                selector.SelectedItem=account;
+                selector.SelectedItem=initial;
                 Run(()=>{Process.Start(new ProcessStartInfo("ms-settings:otherusers"){UseShellExecute=true});return Task.CompletedTask;});return;
             }
             user.Visibility=choice==manual?Visibility.Visible:Visibility.Collapsed;
-            if(choice==manual){user.Focus();user.SelectAll();}else{account=choice;user.Text=choice;}
+            if(choice==manual){user.Focus();user.SelectAll();}else{account=choice==isolated || choice==primary?current:choice;user.Text=account;}
         };
         selector.DropDownOpened+=(_,_)=>{
             if(original!=null)return;
-            var identities=LocalUsers.Available(current).Append(manual).Append(create).ToList();
+            var identities=Modes();
             if(identities.SequenceEqual(selector.Items.Cast<string>()))return;
-            var previous=selector.SelectedItem as string;selector.ItemsSource=identities;selector.SelectedItem=previous!=null && identities.Contains(previous)?previous:current;
+            var previous=selector.SelectedItem as string;selector.ItemsSource=identities;selector.SelectedItem=previous!=null && identities.Contains(previous)?previous:initial;
         };
         fields.Children.Add(Text(T("Название профиля","Profile name"),13,"Quiet"));
         var name=new TextBox{Text=original?.Name??"",MaxLength=64,Height=42,Margin=new Thickness(0,7,0,20),VerticalContentAlignment=VerticalAlignment.Center};
@@ -74,7 +78,7 @@ internal sealed partial class Shell
         var save=Button(T("Сохранить","Save"),()=>{
             try{
                 if(string.IsNullOrWhiteSpace(name.Text)){Fail(T("Укажите название профиля.","Enter a profile name."));name.Focus();return;}
-                var p=new Profile(original?.Sid??WindowsDesktop.ResolveUser(user.Text),name.Text.Trim(),color,Avatar());
+                var p=new Profile(original?.Sid??WindowsDesktop.ResolveUser(user.Text),name.Text.Trim(),color,Avatar(),original?.CodexId ?? (original==null && Equals(selector.SelectedItem,isolated)?Guid.NewGuid():null));
                 vm.Put(p,original!=null);w.DialogResult=true;
                 if(original==null && open.IsChecked==true)Dispatcher.InvokeAsync(()=>Switch(p));
             }catch(IdentityNotMappedException){Fail(T("Пользователь Windows не найден. Укажите существующее имя.","Windows user not found. Enter an existing account."));}

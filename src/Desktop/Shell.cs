@@ -50,7 +50,7 @@ internal sealed partial class Shell : Window, IDisposable
     }
     private void Arrival()
     {
-        if(Options.OpenOnArrival && vm.Current!=null && (DateTime.UtcNow-lastArrival).TotalSeconds>5){lastArrival=DateTime.UtcNow;Run(desktop.OpenAsync);}
+        if(Options.OpenOnArrival && vm.Current!=null && (DateTime.UtcNow-lastArrival).TotalSeconds>5){lastArrival=DateTime.UtcNow;Run(OpenSelected);}
     }
     private void OnAppearance(object sender,UserPreferenceChangedEventArgs e)=>Dispatcher.InvokeAsync(()=>{if(Options.Appearance.Theme=="System")Theme("System");});
     public void Start(bool login){if(!Options.StartHidden)Reveal();if(login)Arrival();}
@@ -86,13 +86,13 @@ internal sealed partial class Shell : Window, IDisposable
     {
         if(vm.Current==null){
             var intro=new StackPanel();
-            intro.Children.Add(Text(T("Добавьте свой текущий профиль Windows","Add your current Windows profile"),19));
-            intro.Children.Add(Text(T("Для второго аккаунта выберите другого пользователя Windows.","For a second account, choose another Windows user."),14,"Quiet"));
-            var open=Button(T("Открыть Codex","Open Codex"),()=>Run(desktop.OpenAsync));open.HorizontalAlignment=HorizontalAlignment.Left;intro.Children.Add(open);page.Children.Add(Card(intro));
+            intro.Children.Add(Text(T("Подключите аккаунт Codex","Connect a Codex account"),19));
+            intro.Children.Add(Text(T("Добавьте новый аккаунт или выберите основной вход Codex на этом компьютере.","Add a new account or select your existing Codex sign-in on this computer."),14,"Quiet"));
+            var open=Button(T("Открыть Codex","Open Codex"),()=>Run(OpenSelected));open.HorizontalAlignment=HorizontalAlignment.Left;intro.Children.Add(open);page.Children.Add(Card(intro));
         }
         bool others=false;
-        foreach(var profile in vm.State.Profiles.OrderByDescending(p=>p.Sid==vm.CurrentSid)){
-            bool current=profile.Sid==vm.CurrentSid;
+        foreach(var profile in vm.State.Profiles.OrderByDescending(p=>p==vm.Current)){
+            bool current=profile==vm.Current;
             if(!current && !others){
                 var label=Text(T("Другие профили","Other profiles"),19);label.FontWeight=FontWeights.SemiBold;
                 label.Margin=new Thickness(0,vm.Current==null?12:39,0,18);page.Children.Add(label);others=true;
@@ -117,9 +117,9 @@ internal sealed partial class Shell : Window, IDisposable
             change.Width=current?151:143;change.Height=current?40:38;change.Margin=new Thickness(0);change.VerticalAlignment=VerticalAlignment.Center;
             DockPanel.SetDock(change,Dock.Right);row.Children.Add(change);
             var desc=new StackPanel{VerticalAlignment=VerticalAlignment.Center};
-            if(current)desc.Children.Add(Text(T("Текущий профиль Windows","Current Windows profile"),12,"Quiet"));
+            if(current)desc.Children.Add(Text(T("Выбранный профиль Codex","Selected Codex profile"),12,"Quiet"));
             var title=Text(profile.Name,current?27:16);title.FontWeight=FontWeights.SemiBold;title.Margin=new Thickness(0,current?7:0,0,current?8:3);desc.Children.Add(title);
-            desc.Children.Add(Text(current?T("Рабочий пользователь Windows","Current Windows user"):T("Пользователь Windows","Windows user"),current?14:12,"Quiet"));row.Children.Add(desc);
+            desc.Children.Add(Text(profile.Sid==vm.CurrentSid?T("В этом сеансе Windows","In this Windows session"):T("Другой пользователь Windows","Another Windows user"),current?14:12,"Quiet"));row.Children.Add(desc);
             var card=Card(row);card.Height=current?149:72;card.Padding=current?new Thickness(21,0,25,0):new Thickness(14,0,14,0);card.CornerRadius=new CornerRadius(current?14:10);
             card.Margin=new Thickness(0,0,0,current?0:10);card.ContextMenu=menu;
             if(current){card.SetResourceReference(Border.BackgroundProperty,"Hero");card.SetResourceReference(Border.BorderBrushProperty,"HeroLine");}
@@ -140,8 +140,14 @@ internal sealed partial class Shell : Window, IDisposable
             return Task.CompletedTask;
         }));return menu;
     }
+    private Task OpenSelected()=>desktop.OpenAccountAsync(vm.Current?.CodexId,closing.Token);
     private void Switch(Profile p)=>Run(async()=>{
         bool current=p.Sid==vm.CurrentSid;
+        if(current){
+            await desktop.OpenAccountAsync(p.CodexId,closing.Token);
+            vm.Select(p);
+            status.Text=T("Открыт профиль Codex «","Opened Codex profile “")+p.Name+T("».","”.");return;
+        }
         if(!current && (Options.ConfirmSwitch || Options.WarnTasks))
         {
             string user=new System.Security.Principal.SecurityIdentifier(p.Sid).Translate(typeof(System.Security.Principal.NTAccount)).Value;
@@ -154,16 +160,37 @@ internal sealed partial class Shell : Window, IDisposable
     });
     private bool Ask(string value)=>MessageBox.Show(value,Title,MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes;
     private void Restart()=>Run(async()=>{
-        if(Ask(T("Закрыть и заново открыть Codex? Активная задача может прерваться. Если окно останется открытым, перезапуск остановится.","Close and reopen Codex? An active task may be interrupted. If a window stays open the restart stops.")))await desktop.RestartAsync();
+        if(Ask(T("Закрыть и заново открыть Codex? Активная задача может прерваться. Если окно останется открытым, перезапуск остановится.","Close and reopen Codex? An active task may be interrupted. If a window stays open the restart stops.")))await desktop.RestartAccountAsync(vm.Current?.CodexId);
     });
     private void Tray()
     {
         var menu=new Forms.ContextMenuStrip();
         void Item(string label,Action action)=>menu.Items.Add(label,null,(_,_)=>Dispatcher.InvokeAsync(action));
-        menu.Items.Add(T("Текущий профиль: ","Current profile: ")+(vm.Current?.Name??T("не добавлен","not added"))).Enabled=false;
-        foreach(var p in vm.State.Profiles)Item((p.Sid==vm.CurrentSid?"✓  ":"")+p.Name,()=>Switch(p));
+        menu.Items.Add(T("Выбранный профиль: ","Selected profile: ")+(vm.Current?.Name??T("не добавлен","not added"))).Enabled=false;
+        foreach(var p in vm.State.Profiles)Item((p==vm.Current?"✓  ":"")+p.Name,()=>Switch(p));
+        if(archive!=null){
+            var next=new Forms.ToolStripMenuItem(T("Продолжить чат в…","Continue chat in…"));
+            next.DropDownOpening+=(_,_)=>{
+                next.DropDownItems.Clear();
+                var shared=archive;
+                if(shared==null)return;
+                try{
+                    var entries=shared.Read();
+                    var entry=entries.FirstOrDefault(e=>e.Id==selectedEntry)??entries.LastOrDefault();
+                    if(entry==null){next.DropDownItems.Add(T("Архив пуст","Archive is empty")).Enabled=false;return;}
+                    next.DropDownItems.Add(entry.Title.Replace("&","&&")).Enabled=false;
+                    foreach(var target in vm.State.Profiles.Where(p=>p.Sid==vm.CurrentSid))
+                        next.DropDownItems.Add(target.Name.Replace("&","&&"),null,(_,_)=>Dispatcher.InvokeAsync(()=>Run(()=>ContinueEntry(shared,entry,target))));
+                    if(!vm.State.Profiles.Any(p=>p.Sid==vm.CurrentSid))
+                        next.DropDownItems.Add(T("Основной Codex","Default Codex"),null,(_,_)=>Dispatcher.InvokeAsync(()=>Run(()=>ContinueEntry(shared,entry,null))));
+                }catch(Exception ex) when(ex is IOException or InvalidDataException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException or JsonException){
+                    next.DropDownItems.Add(T("Архив недоступен","Archive unavailable")).Enabled=false;
+                }
+            };
+            next.DropDownItems.Add("…");menu.Items.Add(next);
+        }
         menu.Items.Add(new Forms.ToolStripSeparator());
-        Item(T("Добавить аккаунт","Add account"),()=>{Reveal();Edit(null);});Item(T("Открыть Codex","Open Codex"),()=>Run(desktop.OpenAsync));
+        Item(T("Добавить аккаунт","Add account"),()=>{Reveal();Edit(null);});Item(T("Открыть Codex","Open Codex"),()=>Run(OpenSelected));
         Item(T("Перезапустить Codex","Restart Codex"),Restart);Item(T("Настройки","Settings"),()=>{Reveal();Navigate(1);});
         Item(T("Выход","Exit"),Quit);
         var old=tray.ContextMenuStrip;tray.ContextMenuStrip=menu;
@@ -181,13 +208,15 @@ internal sealed partial class Shell : Window, IDisposable
             "DUPLICATE"=>T("Этот пользователь Windows уже добавлен.","This Windows user already exists."),
             "MISSING_CODEX"=>T("Установите Codex из Microsoft Store в этом сеансе.","Install Codex from Microsoft Store in this session."),
             "DRAFT_UNVERIFIED"=>T("Проверьте черновик в Codex. Менеджер не смог подтвердить перенос полного текста.","Check the draft in Codex. Transfer of the full text could not be verified."),
-            "DRAFT_EDITOR_MISSING"=>T("Поле нового чата Codex не найдено. Откройте Desktop и повторите перенос.","The new Codex composer could not be found. Open Desktop and try again."),
+            "DRAFT_EDITOR_MISSING"=>T("В выбранном окне Codex не появилось поле чата. Завершите вход в этот аккаунт и повторите перенос.","The new Codex composer could not be found. Open Desktop and try again."),
             "DRAFT_OPEN_FAILED"=>T("Не удалось открыть черновик Codex. Проверьте, открывается ли приложение из меню «Пуск».","Could not open the Codex draft. Check that Codex opens from the Start menu."),
             "CLOSE_PENDING"=>T("Codex остаётся открыт. Завершите работу в самом Codex.","Codex is still running. Quit from Codex when ready."),
             "HOTKEY_BUSY"=>T("Сочетание клавиш уже занято.","The hotkey is already in use."),
             "USER_UNAVAILABLE"=>T("Пользователь Windows недоступен.","Windows user is unavailable."),
             "SHARED_HOME"=>T("Каталог Codex перенаправлен за пределы личного профиля или через ссылку. Проверьте настройки пользователя Windows.","Codex storage points outside the user profile or through a link. Check the Windows user's settings."),
             "SWITCH_UNAVAILABLE"=>T("Windows отклонила запрос смены пользователя.","Windows declined the switch request."),
+            "PROFILE_IN_BACKGROUND"=>T("Окно профиля открыто в фоне. Выберите его на панели задач.","The profile window is open in the background. Select it on the taskbar."),
+            "PROFILE_LAUNCH"=>T("Не удалось открыть отдельное окно этого аккаунта в установленном Codex Desktop.","Could not open a separate window for this account in the installed Codex Desktop."),
             "LAUNCH_UNVERIFIED"=>T("Запуск Codex не подтверждён.","Codex launch could not be verified."),
             _=>T("Не удалось выполнить операцию. Проверьте доступ и выбранные параметры.","Operation failed. Check access and settings.")};
         if(Options.LogErrors){if(errors.Count==20)errors.Dequeue();errors.Enqueue(DateTime.UtcNow.ToString("u")+" "+message);}

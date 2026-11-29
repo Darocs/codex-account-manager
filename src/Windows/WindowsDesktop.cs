@@ -10,7 +10,7 @@ using Microsoft.Win32;
 namespace AccountManager.Windows;
 
 public sealed record DesktopPackage(string Version, string Exe, string AppId);
-public sealed class WindowsDesktop : IDesktop
+public sealed partial class WindowsDesktop : IDesktop
 {
     private const string Family = "OpenAI.Codex_2p2nqsd0c76g0";
     public string CurrentSid => WindowsIdentity.GetCurrent().User!.Value;
@@ -98,15 +98,15 @@ public sealed class WindowsDesktop : IDesktop
         foreach (var process in processes) process.Dispose();
         return processes.Count;
     }
-    public Task OpenAsync() => ActivateAsync(GetLaunchPackage(), null);
+    public Task OpenAsync() => OpenAccountAsync(null);
 
-    public async Task OpenDraftAsync(string text, CancellationToken cancellation)
+    public async Task OpenDraftAsync(string text, CancellationToken cancellation, Guid? account=null)
     {
         var package = GetLaunchPackage();
         // Keep archive content out of process arguments and URI handlers.
         string marker = "CAM-" + Guid.NewGuid().ToString("N");
-        await ActivateAsync(package, "--single-argument codex://threads/new?prompt=" + marker);
-        await Task.Run(() => DraftEditor.Fill(package, marker, text, cancellation), cancellation);
+        int pid=await AccountWindowAsync(package,account,marker,cancellation);
+        await Task.Run(() => DraftEditor.Fill(pid, marker, text, cancellation), cancellation);
     }
 
     private static DesktopPackage GetLaunchPackage()
@@ -126,20 +126,6 @@ public sealed class WindowsDesktop : IDesktop
             await Task.Delay(250);
         }
         throw new InvalidOperationException("LAUNCH_UNVERIFIED");
-    }
-    public async Task RestartAsync()
-    {
-        EnsurePrivateHome();
-        var package = Find() ?? throw new InvalidOperationException("MISSING_CODEX");
-        var processes = Running(package);
-        try
-        {
-            foreach (var p in processes.Where(p => p.MainWindowHandle != IntPtr.Zero)) p.CloseMainWindow();
-            for (int attempt = 0; attempt < 40 && Count(package) > 0; attempt++) await Task.Delay(250);
-            if (Count(package) != 0) throw new InvalidOperationException("CLOSE_PENDING");
-        }
-        finally { foreach (var p in processes) p.Dispose(); }
-        await OpenAsync();
     }
     public static void EnsurePrivateHome()
     {

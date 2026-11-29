@@ -2,6 +2,27 @@ using AccountManager.Core;
 using AccountManager.Windows;
 
 var win = new WindowsDesktop();
+if(args.Contains("--local-chat-check"))
+{
+    using var reader=new CodexChatReader(null);
+    using var deadline=new CancellationTokenSource(TimeSpan.FromSeconds(45));
+    await reader.Initialize(deadline.Token);
+    var chats=await reader.List(null,deadline.Token);
+    Console.WriteLine("PASS official app-server listed account-scoped chat metadata, rows: "+chats.Chats.Count);
+    if(Array.IndexOf(args,"--fixture-id") is int idx && idx>=0){
+        var body=await reader.Read(new LocalChat(args[idx+1],"Fixture"),deadline.Token);
+        if(!body.Contains("qa user message") || !body.Contains("qa assistant reply") || body.Contains("private tool output"))
+            throw new Exception("Unexpected transcript content");
+        Console.WriteLine("PASS loaded fixture user and assistant messages without tool output");
+    }
+    return;
+}
+if(Array.IndexOf(args,"--open-local-account") is int accountIndex && accountIndex>=0)
+{
+    await win.OpenAccountAsync(Guid.Parse(args[accountIndex+1]));
+    Console.WriteLine("PASS selected isolated Desktop window");
+    return;
+}
 if (args.Contains("--probe") || args.Contains("--open-current"))
 {
     var pkg = WindowsDesktop.Find();
@@ -39,6 +60,12 @@ try
     Check("switch waits for secure Windows sign-in", await service.SwitchAsync(b,true) == Transition.AwaitingWindowsSignIn && desktop.Locks == 1 && desktop.Opens == 0);
     Check("current session optional launch", await service.SwitchAsync(a,false) == Transition.CurrentSession);
     Check("current session launch", await service.SwitchAsync(a,true) == Transition.Opened && desktop.Opens == 1);
+    var secondAccount=a with {CodexId=Guid.NewGuid(),Name="Second Codex"};
+    var localCatalog=Catalog.Empty with {Profiles=[a,secondAccount],Preferences=new(){SelectedCodexId=secondAccount.CodexId}};
+    localCatalog.Validate();
+    int locks=desktop.Locks;
+    Check("same-session account routes by profile ID without locking Windows",
+        await service.SwitchAsync(secondAccount,true)==Transition.Opened && desktop.LastAccount==secondAccount.CodexId && desktop.Locks==locks);
     desktop.Fail = true;
     try { await service.SwitchAsync(b,true); throw new Exception("lock succeeded"); }
     catch (InvalidOperationException) { Check("switch error preserves current profile", desktop.CurrentSid == a.Sid && store.Read().Profiles.Count == 2); }
@@ -97,6 +124,7 @@ sealed class FakeDesktop(string sid) : IDesktop
     public bool Fail, Exists = true;
     public int Locks, Opens;
     public bool ExistsUser(string id) => Exists;
-    public Task OpenAsync() { if (Fail) throw new FileNotFoundException(); Opens++; return Task.CompletedTask; }
+    public Guid? LastAccount;
+    public Task OpenAccountAsync(Guid? id,CancellationToken token=default) {LastAccount=id; if (Fail) throw new FileNotFoundException(); Opens++; return Task.CompletedTask; }
     public void RequestUserSelection() { if (Fail) throw new InvalidOperationException(); Locks++; }
 }

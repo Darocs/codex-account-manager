@@ -5,7 +5,7 @@ internal sealed class ShellViewModel(CatalogStore store, Catalog catalog, string
     public event PropertyChangedEventHandler? PropertyChanged;
     public Catalog State { get; private set; } = catalog;
     public string CurrentSid { get; } = currentSid;
-    public Profile? Current => State.Profiles.FirstOrDefault(p => p.Sid == CurrentSid);
+    public Profile? Current => State.Profiles.FirstOrDefault(p => p.Sid == CurrentSid && p.CodexId == State.Preferences.SelectedCodexId);
     public string T(string ru, string en) => State.Preferences.Appearance.Language == "en" ? en : ru;
     public void Apply(Catalog next)
     {
@@ -16,9 +16,18 @@ internal sealed class ShellViewModel(CatalogStore store, Catalog catalog, string
     }
     public void Put(Profile profile, bool edit)
     {
-        if (!edit && State.Profiles.Any(p => p.Sid == profile.Sid)) throw new InvalidOperationException("DUPLICATE");
-        var next = edit ? State.Profiles.Select(p => p.Sid == profile.Sid ? profile : p).ToList() : [.. State.Profiles, profile];
+        if (!edit && State.Profiles.Any(p => p.Sid == profile.Sid && p.CodexId == profile.CodexId)) throw new InvalidOperationException("DUPLICATE");
+        var next = edit ? State.Profiles.Select(p => p.Sid == profile.Sid && p.CodexId == profile.CodexId ? profile : p).ToList() : [.. State.Profiles, profile];
+        if (!edit && profile.CodexId.HasValue && !next.Any(p => p.Sid == CurrentSid && p.CodexId == null))
+            next.Insert(0,new Profile(CurrentSid,T("Основной Codex","Default Codex"),"#28634F","C"));
         Apply(State with { Profiles = next });
     }
-    public void Remove(Profile profile) => Apply(State with { Profiles = State.Profiles.Where(p => p.Sid != profile.Sid).ToList() });
+    public void Select(Profile profile)
+    {
+        if (profile.Sid == CurrentSid && Current != profile)
+            Apply(State with { Preferences = State.Preferences with {SelectedCodexId=profile.CodexId} });
+    }
+    public void Remove(Profile profile) => Apply(State with {
+        Profiles = State.Profiles.Where(p => p != profile).ToList(),
+        Preferences = profile == Current ? State.Preferences with {SelectedCodexId=null} : State.Preferences });
 }
