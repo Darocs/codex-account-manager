@@ -10,12 +10,14 @@ public static class SharedProject
         if(!File.Exists(git) && !Directory.Exists(git))throw new InvalidOperationException("REPOSITORY_REQUIRED");
         if(string.Equals(Path.TrimEndingDirectorySeparator(root),Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("REPOSITORY_REQUIRED");
-        string dir=Directory.CreateDirectory(Path.Combine(root,".codex")).FullName;
-        for(DirectoryInfo? node=new(dir);node!=null;node=node.Parent)
+        string dir=Path.Combine(root,".codex");
+        for(DirectoryInfo? node=new(root);node!=null;node=node.Parent)
             if(node.Attributes.HasFlag(FileAttributes.ReparsePoint))throw new IOException("LINKED_DIRECTORY");
-        // CreateNew refuses existing configuration, including a file containing secrets.
-        using var file=new FileStream(Path.Combine(dir,"config.toml"),FileMode.CreateNew,FileAccess.Write,FileShare.None);
-        using var writer=new StreamWriter(file);
-        writer.WriteLine($"model_reasoning_effort = \"{level}\"");
+        if(Directory.CreateDirectory(dir).Attributes.HasFlag(FileAttributes.ReparsePoint))throw new IOException("LINKED_DIRECTORY");
+        string temporary=Path.Combine(dir,Guid.NewGuid().ToString("N")+".tmp");
+        using(var file=new FileStream(temporary,FileMode.CreateNew,FileAccess.Write,FileShare.None))
+        using(var writer=new StreamWriter(file))writer.WriteLine($"model_reasoning_effort = \"{level}\"");
+        try { File.Move(temporary,Path.Combine(dir,"config.toml")); }
+        finally { File.Delete(temporary); }
     }
 }

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="Codex Account Manager" Language="1033" Version="$(var.Version)" Manufacturer="Codex Account Manager" UpgradeCode="49D453F4-42E5-43AD-B94E-27D0362D4284">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" InstallPrivileges="limited" Platform="x64"/>
+    <MajorUpgrade DowngradeErrorMessage="A newer version of Codex Account Manager is installed."/>
+    <MediaTemplate EmbedCab="yes" CompressionLevel="none"/>
+    <Icon Id="AppIcon" SourceFile="$(var.Icon)"/><Property Id="ARPPRODUCTICON" Value="AppIcon"/>
+    <Directory Id="TARGETDIR" Name="SourceDir"><Directory Id="LocalAppDataFolder"><Directory Id="ProgramsFolder" Name="Programs"><Directory Id="INSTALLDIR" Name="Codex Account Manager">
+      <Component Id="Application" Guid="5BE50D14-C7D1-459C-AEB4-868AC80E0745" Win64="yes">
+        <File Id="ManagerExe" Source="$(var.Executable)" Name="CodexAccountManager.exe" KeyPath="yes"/>
+        <Shortcut Id="Launch" Directory="ProgramMenuFolder" Name="Codex Account Manager" Target="[#ManagerExe]" WorkingDirectory="INSTALLDIR" Icon="AppIcon"/>
+      </Component>
+    </Directory></Directory></Directory><Directory Id="ProgramMenuFolder"/></Directory>
+    <Feature Id="Main" Title="Codex Account Manager" Level="1"><ComponentRef Id="Application"/></Feature>
+    <CustomAction Id="ForgetOwnedStartup" FileKey="ManagerExe" ExeCommand="--uninstall-startup" Execute="deferred" Impersonate="yes" Return="ignore"/>
+    <InstallExecuteSequence><Custom Action="ForgetOwnedStartup" Before="RemoveFiles">Installed AND REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE</Custom></InstallExecuteSequence>
+  </Product>
+</Wix>

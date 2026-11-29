@@ -5,6 +5,7 @@ internal static class Entry
     [STAThread]
     public static int Main(string[] args)
     {
+        if (args.SequenceEqual(["--uninstall-startup"])) { Integration.ForgetOwnedStartup(); return 0; }
         var host = new WindowsDesktop();
         string id = "CodexAccountManager." + host.CurrentSid;
         using var mutex = new Mutex(true, @"Global\" + id, out bool first);

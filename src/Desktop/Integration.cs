@@ -25,10 +25,18 @@ internal sealed class Integration(HwndSource source, Action reveal) : IDisposabl
         if(before!="Off" && RegisterHotKey(source.Handle,Id,0x4003,before.EndsWith('A')?65u:77u))hotkey=before;
         throw new InvalidOperationException("HOTKEY_BUSY");
     }
+    private const string RunKey=@"Software\Microsoft\Windows\CurrentVersion\Run";
+    private static string StartupCommand=>"\""+Environment.ProcessPath+"\" --login";
+    public static void ForgetOwnedStartup()
+    {
+        using var key=Registry.CurrentUser.OpenSubKey(RunKey,true);
+        if(string.Equals(key?.GetValue("CodexAccountManager") as string,StartupCommand,StringComparison.OrdinalIgnoreCase))
+            key!.DeleteValue("CodexAccountManager",false);
+    }
     public static void Startup(bool enabled)
     {
-        using var key=Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run",true);
-        if(enabled)key.SetValue("CodexAccountManager","\""+Environment.ProcessPath+"\" --login");
+        using var key=Registry.CurrentUser.CreateSubKey(RunKey,true);
+        if(enabled)key.SetValue("CodexAccountManager",StartupCommand);
         else key.DeleteValue("CodexAccountManager",false);
     }
     public void Dispose(){SetHotkey("Off");source.RemoveHook(Handle);}

@@ -59,6 +59,15 @@ try
     catch (System.Text.Json.JsonException) { Check("damaged catalog retains valid backup",store.ReadBackup().Profiles.Count == 2); }
     store.Save(store.ReadBackup());
     Check("restore validated backup",store.Read().Profiles.SequenceEqual([a,b]));
+    var repository=Path.Combine(root,"shared-project");
+    Directory.CreateDirectory(Path.Combine(repository,".git"));
+    SharedProject.Write(repository,"medium");
+    var config=Path.Combine(repository,".codex","config.toml");
+    Check("shared config contains only approved setting",File.ReadAllText(config).Trim()=="model_reasoning_effort = \"medium\"");
+    try { SharedProject.Write(repository,"low"); throw new Exception("existing config overwritten"); }
+    catch(IOException){Check("existing project config preserved",File.ReadAllText(config).Contains("medium"));}
+    try { SharedProject.Write(repository,"unexpected"); throw new Exception("unexpected setting accepted"); }
+    catch(InvalidDataException){Check("unlisted config value rejected",true);}
 }
 finally { Directory.Delete(root,true); }
 

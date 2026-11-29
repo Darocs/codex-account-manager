@@ -46,7 +46,12 @@ public sealed class CatalogStore(string folder)
     private string Current => Path.Combine(folder, "settings.json");
     private string Backup => Path.Combine(folder, "previous.json");
     public bool HasBackup => File.Exists(Backup);
-    public Catalog Read() => File.Exists(Current) ? ReadFile(Current) : Catalog.Empty;
+    public Catalog Read()
+    {
+        try { return ReadFile(Current); }
+        catch (FileNotFoundException) { return Catalog.Empty; }
+        catch (DirectoryNotFoundException) { return Catalog.Empty; }
+    }
     public Catalog ReadBackup() => ReadFile(Backup);
     private static Catalog ReadFile(string path)
     {
