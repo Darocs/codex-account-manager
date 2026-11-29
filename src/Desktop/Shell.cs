@@ -12,6 +12,7 @@ internal sealed partial class Shell : Window, IDisposable
     private readonly Forms.NotifyIcon tray;
     private readonly Integration integration;
     private readonly StackPanel page=new(), nav=new();
+    private readonly DockPanel footer=new(){LastChildFill=false};
     private readonly TextBlock status=Text("",13,"Quiet");
     private readonly Queue<string> errors=new();
     private bool busy,quitting;
@@ -25,16 +26,10 @@ internal sealed partial class Shell : Window, IDisposable
         vm=new(store,state,desktop.CurrentSid); switcher=new(desktop); DataContext=vm;
         Application.Current.Resources.MergedDictionaries.Add(new ResourceDictionary { Source=new Uri("/CodexAccountManager;component/Styles.xaml",UriKind.Relative) });
         Theme(Options.Appearance.Theme);
-        Title="Codex Account Manager"; Width=910; Height=610; MinWidth=680; MinHeight=460;
+        Title="Codex Account Manager"; Width=1000; Height=720; MinWidth=730; MinHeight=480;
         FontFamily=new FontFamily("Segoe UI"); FontSize=14; WindowStartupLocation=WindowStartupLocation.CenterScreen;
         SetResourceReference(BackgroundProperty,"Paper");
-        var layout=new Grid(); Content=layout;
-        layout.ColumnDefinitions.Add(new(){Width=new GridLength(195)});
-        layout.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});
-        var sidebar=new Border { Child=nav, Padding=new Thickness(16,26,9,16) }; sidebar.SetResourceReference(Border.BackgroundProperty,"Side");layout.Children.Add(sidebar);
-        var right=new DockPanel { Margin=new Thickness(25,26,22,15) }; Grid.SetColumn(right,1); layout.Children.Add(right);
-        status.Margin=new Thickness(0,10,0,0); DockPanel.SetDock(status,Dock.Bottom);right.Children.Add(status);
-        right.Children.Add(new ScrollViewer {Content=page,VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
+        BuildLayout();
         var hwnd=new WindowInteropHelper(this).EnsureHandle();
         integration=new(HwndSource.FromHwnd(hwnd)!,Reveal); integration.Initialize();
         using var iconStream=Application.GetResourceStream(new Uri("pack://application:,,,/CodexAccountManager;component/manager.ico")).Stream;
@@ -59,37 +54,49 @@ internal sealed partial class Shell : Window, IDisposable
     }
     private void OnAppearance(object sender,UserPreferenceChangedEventArgs e)=>Dispatcher.InvokeAsync(()=>{if(Options.Appearance.Theme=="System")Theme("System");});
     public void Start(bool login){if(!Options.StartHidden)Reveal();if(login)Arrival();}
-    public void Reveal(){Show();WindowState=WindowState.Normal;Activate();}
-    private void Navigate(int index){tab=index;status.Text="";Render();}
+    public void Reveal(){Show();if(WindowState==WindowState.Minimized)WindowState=WindowState.Normal;Activate();}
+    private void Navigate(int index){if(index is not (1 or 4) || tab is not (1 or 4))pendingPreferences=null;tab=index;status.Text="";Render();}
     private void Render()
     {
         Theme(Options.Appearance.Theme);
-        nav.Children.Clear();var brand=Text("Codex",24);brand.FontWeight=FontWeights.Bold;nav.Children.Add(brand);
-        var product=Text("Account Manager",14,"Quiet");product.Margin=new Thickness(0,0,0,28);nav.Children.Add(product);
-        var tabs=new[]{T("Профили","Profiles"),T("Настройки","Settings"),T("Диагностика","Diagnostics"),T("История","History")};
-        for(int i=0;i<tabs.Length;i++){int n=i;var b=Button(tabs[i],()=>Navigate(n),tab==i);b.HorizontalContentAlignment=HorizontalAlignment.Left;nav.Children.Add(b);}
-        page.Children.Clear();Widgets.Title(page,tabs[tab]);
-        if(tab==0)Profiles();else if(tab==1)Settings();else if(tab==2)Diagnostics();else History();
+        nav.Children.Clear();footer.Children.Clear();UpdateCaption();
+        string[] tabs=[T("Профили","Profiles"),T("Настройки","Settings"),T("Диагностика","Diagnostics"),T("История","History"),T("Другие настройки","More settings"),T("Перенос между устройствами","Transfer between devices")];
+        foreach(var (index,icon) in new[]{(0,"User"),(3,"Journal"),(1,"Settings"),(2,"Pc")})nav.Children.Add(NavItem(index,tabs[index],icon));
+        page.Children.Clear();
+        var head=new DockPanel{Margin=new Thickness(0,0,0,20)};
+        Button? action=tab switch{
+            0=>Button(T("Добавить аккаунт","Add account"),()=>Edit(null),true),
+            2=>Button(T("Обновить","Refresh"),()=>Navigate(2)),
+            4 or 5=>Button(T("Назад к настройкам","Back to settings"),()=>Navigate(1)),
+            _=>null};
+        if(action!=null){DockPanel.SetDock(action,Dock.Right);head.Children.Add(action);}
+        var heading=Text(tabs[tab],31);heading.FontWeight=FontWeights.SemiBold;head.Children.Add(heading);page.Children.Add(head);
+        if(tab==0)Profiles();else if(tab==1 || tab==4)Settings();else if(tab==2)Diagnostics();else if(tab==5)AddTransfer();else History();
         Tray();
     }
     private void Profiles()
     {
-        var actions=new WrapPanel { Margin=new Thickness(0,0,0,12) };
-        actions.Children.Add(Button(T("Добавить аккаунт","Add account"),()=>Edit(null),true));
-        actions.Children.Add(Button(T("Открыть Codex","Open Codex"),()=>Run(desktop.OpenAsync)));page.Children.Add(actions);
+
         if(vm.State.Profiles.Count==0) page.Children.Add(Card(Text(T("Добавьте свой текущий профиль Windows. Для второго аккаунта OpenAI выберите другого пользователя Windows.","Add your current Windows profile. For another OpenAI account choose a different Windows user."))));
-        foreach(var p in vm.State.Profiles)
+        if(vm.Current==null)page.Children.Add(Button(T("Открыть Codex","Open Codex"),()=>Run(desktop.OpenAsync)));
+        bool otherHeading=false;
+        foreach(var p in vm.State.Profiles.OrderByDescending(p=>p.Sid==vm.CurrentSid))
         {
-            var row=new DockPanel();var av=Text(p.Avatar,18);av.Foreground=Brushes.White;av.HorizontalAlignment=HorizontalAlignment.Center;
-            var badge=new Border {Background=Paint(p.Color),CornerRadius=new CornerRadius(14),Width=47,Height=47,Child=av,Margin=new Thickness(0,0,14,0)};
+            bool current=p.Sid==vm.CurrentSid;
+            if(!current && !otherHeading){var lbl=Text(T("Другие профили","Other profiles"),19);lbl.Margin=new Thickness(0,12,0,12);page.Children.Add(lbl);otherHeading=true;}
+            var row=new DockPanel();var av=AvatarGraphic(p.Avatar,24);if(av is TextBlock letter)letter.Foreground=Brushes.White;av.HorizontalAlignment=HorizontalAlignment.Center;
+            var badge=new Border {Background=Paint(p.Color),CornerRadius=new CornerRadius(14),Width=current?62:44,Height=current?62:44,VerticalAlignment=VerticalAlignment.Center,Child=av,Margin=new Thickness(0,0,14,0)};
             DockPanel.SetDock(badge,Dock.Left);row.Children.Add(badge);
             var menu=Menu(p);var more=Button("⋯",()=>{menu.IsOpen=true;});more.ToolTip=T("Действия с профилем","Profile actions");menu.PlacementTarget=more;DockPanel.SetDock(more,Dock.Right);row.Children.Add(more);
-            var change=Button(p.Sid==vm.CurrentSid?T("Открыть","Open"):T("Переключиться","Switch"),()=>Switch(p));DockPanel.SetDock(change,Dock.Right);row.Children.Add(change);
-            var desc=new StackPanel{VerticalAlignment=VerticalAlignment.Center};var name=Text(p.Name,17);name.FontWeight=FontWeights.SemiBold;desc.Children.Add(name);
+            var change=Button(p.Sid==vm.CurrentSid?T("Открыть Codex","Open Codex"):T("Переключиться","Switch"),()=>Switch(p));DockPanel.SetDock(change,Dock.Right);row.Children.Add(change);
+            var desc=new StackPanel{VerticalAlignment=VerticalAlignment.Center};if(current)desc.Children.Add(Text(T("Текущий профиль Windows","Current Windows profile"),13,"Quiet"));var name=Text(p.Name,current?25:17);name.FontWeight=FontWeights.SemiBold;desc.Children.Add(name);
             desc.Children.Add(Text(p.Sid==vm.CurrentSid?T("Текущий пользователь Windows","Current Windows user"):T("Другой пользователь Windows","Other Windows user"),13,"Quiet"));
-            desc.Children.Add(Text(T("Вход OpenAI проверяется в Codex","Check OpenAI sign-in in Codex"),12,"Quiet"));row.Children.Add(desc);
-            var card=Card(row);card.ContextMenu=Menu(p);page.Children.Add(card);
+            row.Children.Add(desc);
+            var card=Card(row);
+            if(p.Sid==vm.CurrentSid){card.SetResourceReference(Border.BackgroundProperty,"Hero");card.SetResourceReference(Border.BorderBrushProperty,"HeroLine");card.MinHeight=138;}
+            card.ContextMenu=Menu(p);page.Children.Add(card);
         }
+        if(vm.State.Profiles.Count>0)page.Children.Add(Text(T("Вход OpenAI можно проверить в окне Codex.","Check OpenAI sign-in in the Codex window."),13,"Quiet"));
     }
     private ContextMenu Menu(Profile p)
     {
@@ -158,7 +165,7 @@ internal sealed partial class Shell : Window, IDisposable
     }
     public void Dispose()
     {
-        draftTransfer?.Cancel();
+        closing.Cancel();draftTransfer?.Cancel();
         archive?.Dispose();
         SystemEvents.SessionSwitch-=OnSession;SystemEvents.UserPreferenceChanged-=OnAppearance;integration.Dispose();
         tray.Visible=false;tray.ContextMenuStrip?.Dispose();tray.Icon?.Dispose();tray.Dispose();

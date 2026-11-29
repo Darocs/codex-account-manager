@@ -10,8 +10,10 @@ internal static class Widgets
         bool dark = theme == "Dark" || (theme == "System" && Equals(Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize","AppsUseLightTheme",1),0));
         var res = Application.Current.Resources;
         foreach (var (key,light,night) in new[]{
-            ("Paper","#F6F7F5","#171A19"), ("Surface","#FFFFFF","#222725"), ("Side","#EEF1EE","#1B201E"),
-            ("Ink","#1C2823","#F1F6F3"), ("Quiet","#53655D","#B0C2B8"), ("Line","#D3DED7","#3A4941"), ("Accent","#167453","#75DEAD")})
+            ("Paper","#F3F7F6","#0A1117"), ("Surface","#FFFFFF","#111D26"), ("Side","#EDF3EF","#0C151C"),
+            ("Ink","#17352F","#EDF4F6"), ("Quiet","#526962","#A2B6C2"), ("Line","#C8D8D0","#2A3C48"), ("Accent","#087B62","#63E0BA"),
+            ("Raised","#E8F0EB","#172630"), ("Selected","#D8EEE2","#17392F"), ("AccentInk","#FFFFFF","#092B21"),
+            ("Hero","#E3F2E9","#122B27"), ("HeroLine","#A4CAB7","#326251")})
             res[key] = Paint(dark ? night : light);
     }
     public static TextBlock Text(string value, double size=14, string key="Ink")
@@ -23,20 +25,20 @@ internal static class Widgets
     public static Button Button(string title, Action action, bool primary=false)
     {
         var b = new Button { Content=title };
-        if (primary) { b.Background=Paint("#176D4F"); b.Foreground=Brushes.White; }
+        if (primary) { b.SetResourceReference(Control.BackgroundProperty,"Accent"); b.SetResourceReference(Control.ForegroundProperty,"AccentInk"); }
         b.Click += (_,_) => action();
         return b;
     }
     public static Border Card(UIElement child)
     {
-        var b = new Border { Child=child, Padding=new Thickness(16), Margin=new Thickness(0,0,0,9), CornerRadius=new CornerRadius(10), BorderThickness=new Thickness(1) };
+        var b = new Border { Child=child, Padding=new Thickness(16), Margin=new Thickness(0,0,0,14), CornerRadius=new CornerRadius(10), BorderThickness=new Thickness(1) };
         b.SetResourceReference(Border.BackgroundProperty,"Surface");
         b.SetResourceReference(Border.BorderBrushProperty,"Line");
         return b;
     }
     public static void Title(Panel parent, string title)
     {
-        var t=Text(title,27); t.FontWeight=FontWeights.SemiBold; t.Margin=new Thickness(0,0,0,18); parent.Children.Add(t);
+        var t=Text(title,31); t.FontWeight=FontWeights.SemiBold; t.Margin=new Thickness(0,0,0,18); parent.Children.Add(t);
     }
     public static ComboBox Choices(IEnumerable<string> values, string current)
     {
@@ -44,9 +46,9 @@ internal static class Widgets
     }
     public static Window Dialog(Window owner,string title,StackPanel contents)
     {
-        var w=new Window { Owner=owner, Title=title, Content=contents, SizeToContent=SizeToContent.Height, Width=430,
+        var w=new Window { Owner=owner, Title=title, Content=new ScrollViewer { Content=contents, VerticalScrollBarVisibility=ScrollBarVisibility.Auto }, SizeToContent=SizeToContent.Height, Width=Math.Min(620,SystemParameters.WorkArea.Width),
             MaxHeight=SystemParameters.WorkArea.Height, WindowStartupLocation=WindowStartupLocation.CenterOwner, ResizeMode=ResizeMode.NoResize };
-        contents.Margin=new Thickness(24);
+        contents.Margin=new Thickness(24); Widgets.Title(contents,title);
         w.SetResourceReference(Window.BackgroundProperty,"Paper");
         w.PreviewKeyDown+=(_,e)=>{if(e.Key==Key.Escape)w.Close();};
         return w;

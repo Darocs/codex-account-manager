@@ -1,0 +1,68 @@
+using System.Reflection;
+using System.Windows.Automation;
+using System.Windows.Shell;
+using System.Windows.Media.Imaging;
+using static AccountManager.Desktop.Widgets;
+namespace AccountManager.Desktop;
+
+internal sealed partial class Shell
+{
+    internal static string VersionText => typeof(Shell).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+')[0];
+    private string VersionLabel => VersionText.Replace("-rc.",T(" · Кандидат на выпуск "," · Release candidate "));
+
+    private readonly TextBlock captionVersion=Text("",12,"Quiet"), localMode=Text("",12,"Quiet");
+    private readonly Button[] captions=new Button[3];
+    private void BuildLayout()
+    {
+        WindowChrome.SetWindowChrome(this,new WindowChrome {CaptionHeight=51,ResizeBorderThickness=SystemParameters.WindowResizeBorderThickness, GlassFrameThickness=new Thickness(0), CornerRadius=new CornerRadius(0), UseAeroCaptionButtons=false});
+        var grid=new Grid();grid.SetResourceReference(Panel.BackgroundProperty,"Paper");Content=grid;
+        grid.RowDefinitions.Add(new(){Height=new GridLength(52)});grid.RowDefinitions.Add(new());
+        grid.ColumnDefinitions.Add(new(){Width=new GridLength(198)});grid.ColumnDefinitions.Add(new());
+        var bar=new DockPanel();bar.SetResourceReference(BackgroundProperty,"Side");
+        Grid.SetColumnSpan(bar,2);grid.Children.Add(bar);
+        var commands=new StackPanel{Orientation=Orientation.Horizontal};DockPanel.SetDock(commands,Dock.Right);bar.Children.Add(commands);
+        for(int i=0;i<3;i++)
+        {
+            int index=i;
+            var button=Button("",()=>{if(index==0)SystemCommands.MinimizeWindow(this);else if(index==2)Close();else if(WindowState==WindowState.Maximized)SystemCommands.RestoreWindow(this);else SystemCommands.MaximizeWindow(this);});
+            captions[i]=button;button.Width=46;button.Margin=new Thickness(0);button.Padding=new Thickness(0);
+            button.Background=Brushes.Transparent;button.BorderBrush=Brushes.Transparent;button.FontFamily=new FontFamily("Segoe MDL2 Assets");button.FontSize=10;
+            WindowChrome.SetIsHitTestVisibleInChrome(button,true);commands.Children.Add(button);
+        }
+        var brand=new StackPanel{Orientation=Orientation.Horizontal,Margin=new Thickness(17,0,8,0)};
+        brand.Children.Add(new Image{Width=30,Height=30,Source=BitmapFrame.Create(new Uri("pack://application:,,,/CodexAccountManager;component/manager.ico"))});
+        var title=Text(Title,16);title.FontWeight=FontWeights.SemiBold;title.Margin=new Thickness(10,0,18,0);brand.Children.Add(title);
+        brand.Children.Add(captionVersion);bar.Children.Add(brand);
+        StateChanged+=(_,_)=>UpdateCaption();
+        var rail=new DockPanel();
+        var foot=new StackPanel{Orientation=Orientation.Horizontal,Margin=new Thickness(13,0,0,16)};
+        var dot=Text("●",12,"Accent");dot.Margin=new Thickness(0,0,9,0);foot.Children.Add(dot);foot.Children.Add(localMode);DockPanel.SetDock(foot,Dock.Bottom);rail.Children.Add(foot);rail.Children.Add(nav);
+        var side=new Border{Child=rail,Padding=new Thickness(12,30,12,12),BorderThickness=new Thickness(0,1,1,0)};
+        side.SetResourceReference(Border.BackgroundProperty,"Side");side.SetResourceReference(Border.BorderBrushProperty,"Line");Grid.SetRow(side,1);grid.Children.Add(side);
+        var right=new DockPanel{Margin=new Thickness(32,28,26,14)};Grid.SetColumn(right,1);Grid.SetRow(right,1);grid.Children.Add(right);
+        status.Margin=new Thickness(0,6,0,0);DockPanel.SetDock(status,Dock.Bottom);right.Children.Add(status);
+        var statusStyle=new Style(typeof(TextBlock));var empty=new Trigger{Property=TextBlock.TextProperty,Value=""};empty.Setters.Add(new Setter(VisibilityProperty,Visibility.Collapsed));statusStyle.Triggers.Add(empty);status.Style=statusStyle;
+        DockPanel.SetDock(footer,Dock.Bottom);right.Children.Add(footer);
+        right.Children.Add(new ScrollViewer{Content=page,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled});
+    }
+    private void UpdateCaption()
+    {
+        bool max=WindowState==WindowState.Maximized;
+        string[] glyphs=["\uE921",max?"\uE923":"\uE922","\uE8BB"];
+        string[] labels=[T("Свернуть","Minimize"), max?T("Восстановить окно","Restore window"):T("Развернуть","Maximize"),T("Закрыть","Close")];
+        for(int i=0;i<3;i++){captions[i].Content=glyphs[i];captions[i].ToolTip=labels[i];AutomationProperties.SetName(captions[i],labels[i]);}
+        captionVersion.Text=VersionLabel;localMode.Text=T("Локальный режим","Local mode");
+    }
+    private Button NavItem(int index,string title,string icon)
+    {
+        bool active=tab==index || (tab is 4 or 5) && index==1;
+        var b=Button(title,()=>Navigate(index));
+        b.BorderBrush=Brushes.Transparent;b.Margin=new Thickness(0,3,0,3);b.Height=44;
+        b.SetResourceReference(Control.BackgroundProperty,active?"Selected":"Side");b.HorizontalContentAlignment=HorizontalAlignment.Left;
+        var body=new StackPanel{Orientation=Orientation.Horizontal};
+        var path=new System.Windows.Shapes.Path{Data=(Geometry)FindResource("Icon"+icon),Width=20,Height=20,StrokeThickness=1.33,StrokeLineJoin=PenLineJoin.Round,StrokeStartLineCap=PenLineCap.Round,StrokeEndLineCap=PenLineCap.Round,VerticalAlignment=VerticalAlignment.Center};
+        path.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty,active?"Accent":"Quiet");body.Children.Add(path);
+        var text=Text(title,14,active?"Accent":"Quiet");text.Margin=new Thickness(10,0,0,0);text.FontWeight=active?FontWeights.SemiBold:FontWeights.Medium;body.Children.Add(text);
+        b.Content=body;AutomationProperties.SetName(b,title);return b;
+    }
+}

@@ -9,5 +9,7 @@
   <ItemGroup>
     <ProjectReference Include="../Windows/Windows.csproj"/>
     <Resource Include="../../assets/manager.ico" Link="manager.ico"/>
+    <Resource Include="../../assets/ThirdPartyNotices.txt" Link="ThirdPartyNotices.txt"/>
+    <Resource Include="../../assets/work-emoji.png" Link="work-emoji.png"/>
   </ItemGroup>
 </Project>

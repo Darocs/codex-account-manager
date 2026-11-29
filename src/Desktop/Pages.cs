@@ -26,18 +26,35 @@ internal sealed partial class Shell
             })));
         }
         Label(T("Название профиля","Profile name"));var name=new TextBox{Text=original?.Name??"",MaxLength=64};fields.Children.Add(name);
-        Label(T("Аватар · буква или эмодзи","Avatar · initials or emoji"));var avatar=new TextBox{Text=original?.Avatar??"●",MaxLength=8};fields.Children.Add(avatar);
+        Label(T("Аватар","Avatar"));
+        string avatar=original?.Avatar??"●", color=original?.Color??"#28634F";
+        Button avatarButton=null!;
+        void RefreshAvatar(){
+            var face=new StackPanel{Orientation=Orientation.Horizontal};face.Children.Add(AvatarGraphic(avatar,26));
+            var caption=Text(T("Буква или эмодзи  ⌄","Letter or emoji  ⌄"));caption.Margin=new Thickness(12,0,0,0);face.Children.Add(caption);avatarButton.Content=face;
+            System.Windows.Automation.AutomationProperties.SetName(avatarButton,T("Выбор аватара","Choose an avatar"));
+        }
+        avatarButton=Button("",()=>ChooseAvatar(w,s=>{avatar=s;RefreshAvatar();}));
+        RefreshAvatar();fields.Children.Add(avatarButton);
         Label(T("Цвет аватара","Avatar color"));
-        string[] colors=["#176D4F","#345C96","#8652A1","#994951","#88602D","#485866"];
-        var color=Choices(colors,original?.Color??colors[0]);fields.Children.Add(color);
+        string[] colors=["#28634F","#3B6296","#81599A","#9B4E61","#926639","#495D70"];
+        var palette=new WrapPanel();fields.Children.Add(palette);
+        void ShowColors(){
+            palette.Children.Clear();
+            foreach(string c in colors.Append(color).Distinct(StringComparer.OrdinalIgnoreCase)){
+                var b=Button(c==color?"✓":"",()=>{color=c;ShowColors();});b.Background=Paint(c);b.Foreground=Brushes.White;
+                b.Width=36;b.Height=34;b.Padding=new Thickness(0);b.ToolTip=c;System.Windows.Automation.AutomationProperties.SetName(b,c);palette.Children.Add(b);
+            }
+        }
+        ShowColors();
         var open=new CheckBox{Content=T("Открыть профиль для входа после добавления","Open profile for sign-in after adding"),IsChecked=original==null};
         if(original==null)fields.Children.Add(open);
         var feedback=Text("",13,"Quiet");fields.Children.Add(feedback);
         var save=Button(T("Сохранить","Save"),()=>{
             try
             {
-                if(string.IsNullOrWhiteSpace(name.Text)||string.IsNullOrWhiteSpace(avatar.Text)){feedback.Text=T("Укажите имя и аватар.","Enter a name and an avatar.");return;}
-                var p=new Profile(original?.Sid??WindowsDesktop.ResolveUser(user.Text),name.Text.Trim(),(string)color.SelectedItem,avatar.Text.Trim());
+                if(string.IsNullOrWhiteSpace(name.Text)||string.IsNullOrWhiteSpace(avatar)){feedback.Text=T("Укажите имя и аватар.","Enter a name and an avatar.");return;}
+                var p=new Profile(original?.Sid??WindowsDesktop.ResolveUser(user.Text),name.Text.Trim(),color,avatar);
                 vm.Put(p,original!=null); w.DialogResult=true;
                 if(original==null && open.IsChecked==true)Dispatcher.InvokeAsync(()=>Switch(p));
             }
@@ -47,42 +64,6 @@ internal sealed partial class Shell
         save.IsDefault=true;fields.Children.Add(save);w.ShowDialog();
     }
 
-    private void Settings()
-    {
-        var controls=new StackPanel();page.Children.Add(Card(controls));
-        var opt=Options;
-        CheckBox Check(string ru,string en,bool value)
-        {
-            var c=new CheckBox{Content=T(ru,en),IsChecked=value};controls.Children.Add(c);return c;
-        }
-        var start=Check("Автозапуск менеджера при входе в Windows","Start manager at Windows sign-in",opt.StartWithWindows);
-        var hidden=Check("Запускать в трее","Start in the tray",opt.StartHidden);
-        var close=Check("Сворачивать в трей при закрытии","Close to tray",opt.CloseToTray);
-        var auto=Check("Открывать Codex при входе или разблокировке этого профиля","Open Codex on sign-in or unlock of this profile",opt.OpenOnArrival);
-        var confirm=Check("Подтверждать смену пользователя","Confirm user switching",opt.ConfirmSwitch);
-        var warn=Check("Напоминать о задачах перед переходом","Show task reminder before switching",opt.WarnTasks);
-        var log=Check("Хранить последние 20 ошибок до выхода","Keep the last 20 errors until exit",opt.LogErrors);
-        void Caption(string ru,string en)=>controls.Children.Add(Text(T(ru,en),13,"Quiet"));
-        Caption("Тема","Theme");string[] themes=[T("Системная","System"),T("Светлая","Light"),T("Тёмная","Dark")];string[] keys=["System","Light","Dark"];
-        var theme=Choices(themes,themes[Array.IndexOf(keys,opt.Appearance.Theme)]);controls.Children.Add(theme);
-        Caption("Язык","Language");var lang=Choices(["Русский","English"],opt.Appearance.Language=="ru"?"Русский":"English");controls.Children.Add(lang);
-        Caption("Горячая клавиша для открытия менеджера","Hotkey to show manager");var key=Choices(["Off","Ctrl+Alt+A","Ctrl+Alt+M"],opt.Hotkey);controls.Children.Add(key);
-        controls.Children.Add(Button(T("Сохранить настройки","Save settings"),()=>Run(()=>{
-            var next=opt with {StartWithWindows=start.IsChecked==true, StartHidden=hidden.IsChecked==true,CloseToTray=close.IsChecked==true,
-                OpenOnArrival=auto.IsChecked==true,ConfirmSwitch=confirm.IsChecked==true,WarnTasks=warn.IsChecked==true,LogErrors=log.IsChecked==true,
-                Hotkey=(string)key.SelectedItem,Appearance=new(keys[theme.SelectedIndex],lang.SelectedIndex==0?"ru":"en")};
-            ApplySettings(vm.State with {Preferences=next});status.Text=T("Настройки сохранены.","Settings saved.");return Task.CompletedTask;
-        }),true));
-        var tools=new WrapPanel();page.Children.Add(tools);
-        var restore=Button(T("Восстановить предыдущую копию","Restore previous backup"),()=>Run(()=>{
-            if(Ask(T("Восстановить предыдущие карточки и параметры менеджера?","Restore previous manager profiles and settings?")))ApplySettings(store.ReadBackup());
-            return Task.CompletedTask;
-        }));restore.IsEnabled=store.HasBackup;tools.Children.Add(restore);
-        tools.Children.Add(Button(T("Экспорт оформления","Export appearance"),()=>AppearanceFile(true)));
-        tools.Children.Add(Button(T("Импорт оформления","Import appearance"),()=>AppearanceFile(false)));
-        tools.Children.Add(Button(T("Общая настройка Codex для репозитория","Shared Codex repository setting"),SharedConfig));
-        tools.Children.Add(Button(T("Выйти из менеджера","Quit manager"),Quit));
-    }
     private void ApplySettings(Catalog next)
     {
         next.Validate();var old=Options;var options=next.Preferences;
@@ -113,7 +94,7 @@ internal sealed partial class Shell
             if(d.ShowDialog(this)==true)
             {
                 var incoming=JsonSerializer.Deserialize<Appearance>(File.ReadAllText(d.FileName))??throw new InvalidDataException();
-                Catalog.ValidateAppearance(incoming);ApplySettings(vm.State with {Preferences=Options with {Appearance=incoming}});
+                Catalog.ValidateAppearance(incoming);pendingPreferences=null;ApplySettings(vm.State with {Preferences=Options with {Appearance=incoming}});
             }
         }
         return Task.CompletedTask;
@@ -151,7 +132,11 @@ internal sealed partial class Shell
         var details=new StackPanel();page.Children.Add(Card(details));
         Dictionary<string,object> d;
         try{d=Snapshot();}catch{details.Children.Add(Text(T("Сведения о пакете временно недоступны.","Package information is temporarily unavailable.")));return;}
-        void Line(string ru,string en,object v)=>details.Children.Add(Text(T(ru,en)+"   "+v,14));
+        details.Children.Add(Text(T("Приложение и сеанс","Application and session"),18));
+        void Line(string ru,string en,object v){
+            var fields=new Grid{Margin=new Thickness(0,8,0,8)};fields.ColumnDefinitions.Add(new(){Width=new GridLength(3,GridUnitType.Star)});fields.ColumnDefinitions.Add(new(){Width=new GridLength(2,GridUnitType.Star)});
+            fields.Children.Add(Text(T(ru,en),14,"Quiet"));var value=Text(v.ToString()??"");Grid.SetColumn(value,1);fields.Children.Add(value);details.Children.Add(fields);
+        }
         Line("Версия менеджера","Manager version",d["managerVersion"]);Line("Версия Codex Desktop","Codex Desktop version",d["codexVersion"]);
         Line("Установка","Installation",d["installation"]);Line("Процессы Desktop в этом сеансе","Desktop processes in session",d["desktopProcessCount"]);
         Line("Профили в каталоге","Profiles in catalog",d["profileCount"]);
@@ -160,7 +145,11 @@ internal sealed partial class Shell
         details.Children.Add(Text(T("Переход через вход в Windows. Авторизацию и выполняемые задачи проверяйте в окне Codex.","Switch through Windows sign-in. Check authorization and running tasks in Codex."),14,"Quiet"));
         foreach(var e in errors)details.Children.Add(Text(e,12,"Quiet"));
         var buttons=new WrapPanel();page.Children.Add(buttons);
-        buttons.Children.Add(Button(T("Обновить","Refresh"),()=>Navigate(2)));
+
+        buttons.Children.Add(Button(T("Лицензии компонентов","Third-party notices"),()=>{
+            using var reader=new StreamReader(Application.GetResourceStream(new Uri("pack://application:,,,/CodexAccountManager;component/ThirdPartyNotices.txt")).Stream);
+            var fields=new StackPanel();var w=Dialog(this,T("Лицензии компонентов","Third-party notices"),fields);fields.Children.Add(Text(reader.ReadToEnd(),13));w.ShowDialog();
+        }));
         buttons.Children.Add(Button(T("Экспорт отчёта","Export report"),()=>Run(()=>{
             var f=new SaveFileDialog{Filter="JSON|*.json",FileName="codex-manager-diagnostics.json"};
             if(f.ShowDialog(this)==true)File.WriteAllText(f.FileName,JsonSerializer.Serialize(Snapshot(),new JsonSerializerOptions{WriteIndented=true}));

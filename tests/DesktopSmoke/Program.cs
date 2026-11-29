@@ -14,13 +14,29 @@ internal static class Program
 {
     [STAThread] static int Main(string[] args)
     {
+        if(args.Contains("--github-feed")){TransferChecks.GitHubRelease().GetAwaiter().GetResult();return 0;}
         string root=Path.Combine(Path.GetTempPath(),"cam-ui-"+Guid.NewGuid().ToString("N"));
         var app=new Application { ShutdownMode=ShutdownMode.OnExplicitShutdown };
         var store=new CatalogStore(root);
         try
         {
+            Directory.CreateDirectory(root);
+            Task.Run(()=>TransferChecks.Run(root,args.Contains("--live-transfer"))).GetAwaiter().GetResult();
             using var shell=new Shell(store,Catalog.Empty,new WindowsDesktop());
             app.MainWindow=shell;shell.Start(false); Pump();
+            using(var rivalWindow=new System.Windows.Interop.HwndSource(new System.Windows.Interop.HwndSourceParameters("CAM hotkey acceptance")))
+            using(var rival=new Integration(rivalWindow,()=>{})){
+                rival.SetHotkey("Ctrl+Alt+Shift+F23");
+                using var ownerWindow=new System.Windows.Interop.HwndSource(new System.Windows.Interop.HwndSourceParameters("CAM conflict acceptance"));
+                using var owner=new Integration(ownerWindow,()=>{});
+                owner.SetHotkey("Ctrl+Alt+Shift+F22");
+                try{owner.SetHotkey("Ctrl+Alt+Shift+F23");throw new Exception("Hotkey conflict not detected");}
+                catch(InvalidOperationException e) when(e.Message=="HOTKEY_BUSY"){}
+                try{rival.SetHotkey("Ctrl+Alt+Shift+F22");throw new Exception("Original hotkey lost");}
+                catch(InvalidOperationException e) when(e.Message=="HOTKEY_BUSY"){Check(true,"custom Windows hotkey registration and conflict preserve original binding");}
+            }
+            Click(shell,"Развернуть");Check(shell.WindowState==WindowState.Maximized,"maximize caption command");
+            Click(shell,"Восстановить окно");Check(shell.WindowState==WindowState.Normal,"restore caption command");
             Click(shell,"Добавить аккаунт", false);
             // The invoke is asynchronous. A second callback operates inside WPF's modal dispatcher.
             string? dialogError=null;
@@ -30,14 +46,28 @@ internal static class Program
                     var dialog=app.Windows.Cast<Window>().Single(w=>w!=shell);
                     var fields=Nodes<TextBox>(dialog).ToArray();
                     fields[1].Text="Smoke";Nodes<CheckBox>(dialog).Single().IsChecked=false;
+                    Click(dialog,"Выбор аватара",false);
+                    app.Dispatcher.BeginInvoke(new Action(()=>{
+                        var picker=app.Windows.Cast<Window>().Single(w=>w.Owner==dialog);
+                        Click(picker,"Инженерия");Click(picker,"⚙️",false);
+                    }),DispatcherPriority.ApplicationIdle);
+                    Pump();
                     Click(dialog,"Сохранить",false);
                 }
                 catch(Exception ex){dialogError=ex.GetType().Name;app.Windows.Cast<Window>().FirstOrDefault(w=>w!=shell)?.Close();}
             }),DispatcherPriority.ApplicationIdle);
             Pump();
-            if(dialogError!=null || store.Read().Profiles.Single().Name!="Smoke")throw new Exception("Profile editor failed: "+dialogError);
+            if(dialogError!=null || store.Read().Profiles.Single() is not {Name:"Smoke",Avatar:"⚙️"})throw new Exception("Profile editor failed: "+dialogError);
             Console.WriteLine("PASS add current Windows profile through WPF dialog");
-            Click(shell,"Настройки");Click(shell,"Сохранить настройки");
+            Click(shell,"Настройки");Click(shell,"Светлая");Click(shell,"Сохранить настройки");
+            Click(shell,"Другие настройки");
+            var keys=Nodes<ComboBox>(shell).Single();Check(keys.Items.Count==4 && keys.Items.Contains("Своё сочетание…"),"shortcut presets plus custom capture");
+            Check(Nodes<Button>(shell).Any(b=>Equals(b.Content,"Проверить обновления")),"release check reachable from settings");
+            Capture(shell,args,"light");
+            Click(shell,"Назад к настройкам");Click(shell,"Тёмная");Click(shell,"Сохранить настройки");Click(shell,"Другие настройки");
+            Capture(shell,args,"dark");Click(shell,"Назад к настройкам");Click(shell,"Перенос между устройствами");
+            Check(Nodes<Button>(shell).Any(b=>Equals(b.Content,"Импорт пакета…")),"package transfer reachable");
+            Click(shell,"Настройки");
             Check(store.HasBackup,"settings edit creates backup");
             Click(shell,"Диагностика");
             Check(Nodes<TextBlock>(shell).Any(x=>x.Text.Contains("Процессы Desktop")),"diagnostic page renders");
@@ -91,6 +121,14 @@ internal static class Program
         }
         finally{app.Shutdown();if(Directory.Exists(root))Directory.Delete(root,true);}
     }
+    static void Capture(Window window,string[] args,string theme)
+    {
+        if(!args.Contains("--preview"))return;
+        var view=(FrameworkElement)window.Content;view.UpdateLayout();
+        var pixels=new System.Windows.Media.Imaging.RenderTargetBitmap((int)Math.Ceiling(view.ActualWidth),(int)Math.Ceiling(view.ActualHeight),96,96,PixelFormats.Pbgra32);pixels.Render(view);
+        var encoder=new System.Windows.Media.Imaging.PngBitmapEncoder();encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(pixels));
+        using var file=File.Create(Path.Combine(Path.GetTempPath(),"cam-rc4-"+theme+".png"));encoder.Save(file);
+    }
     static void Check(bool ok,string name){if(!ok)throw new Exception(name);Console.WriteLine("PASS "+name);}
     static void CheckDraft(Window shell,string sample)
     {
@@ -142,7 +180,7 @@ internal static class Program
     static void Pump()=>Application.Current.Dispatcher.Invoke(()=>{},DispatcherPriority.SystemIdle);
     static void Click(Window view,string title,bool pump=true)
     {
-        var b=Nodes<Button>(view).First(x=>Equals(x.Content,title));
+        var b=Nodes<Button>(view).First(x=>Equals(x.Content,title) || AutomationProperties.GetName(x)==title);
         ((IInvokeProvider)new ButtonAutomationPeer(b).GetPattern(PatternInterface.Invoke)!).Invoke();
         if(pump)Pump();
     }
