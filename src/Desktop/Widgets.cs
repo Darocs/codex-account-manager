@@ -46,9 +46,10 @@ internal static class Widgets
     }
     public static Window Dialog(Window owner,string title,StackPanel contents)
     {
-        var w=new Window { Owner=owner, Title=title, Content=new ScrollViewer { Content=contents, VerticalScrollBarVisibility=ScrollBarVisibility.Auto }, SizeToContent=SizeToContent.Height, Width=Math.Min(620,SystemParameters.WorkArea.Width),
+        var scroller=new ScrollViewer{Content=contents,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};scroller.SetResourceReference(Control.BackgroundProperty,"Paper");
+        var w=new Window { Owner=owner, Title=title, FontFamily=owner.FontFamily, FontSize=14, Content=scroller, SizeToContent=SizeToContent.Height, Width=Math.Min(620,SystemParameters.WorkArea.Width),
             MaxHeight=SystemParameters.WorkArea.Height, WindowStartupLocation=WindowStartupLocation.CenterOwner, ResizeMode=ResizeMode.NoResize };
-        contents.Margin=new Thickness(24); Widgets.Title(contents,title);
+        contents.Margin=new Thickness(24);var caption=Text(title,23);caption.FontWeight=FontWeights.SemiBold;caption.Margin=new Thickness(0,0,0,18);contents.Children.Add(caption);
         w.SetResourceReference(Window.BackgroundProperty,"Paper");
         w.PreviewKeyDown+=(_,e)=>{if(e.Key==Key.Escape)w.Close();};
         return w;

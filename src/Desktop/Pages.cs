@@ -34,7 +34,7 @@ internal sealed partial class Shell
             var caption=Text(T("Буква или эмодзи  ⌄","Letter or emoji  ⌄"));caption.Margin=new Thickness(12,0,0,0);face.Children.Add(caption);avatarButton.Content=face;
             System.Windows.Automation.AutomationProperties.SetName(avatarButton,T("Выбор аватара","Choose an avatar"));
         }
-        avatarButton=Button("",()=>ChooseAvatar(w,s=>{avatar=s;RefreshAvatar();}));
+        avatarButton=Button("",()=>ChooseAvatar(w,avatar,s=>{avatar=s;RefreshAvatar();}));
         RefreshAvatar();fields.Children.Add(avatarButton);
         Label(T("Цвет аватара","Avatar color"));
         string[] colors=["#28634F","#3B6296","#81599A","#9B4E61","#926639","#495D70"];

@@ -49,7 +49,7 @@ internal static class Program
                     Click(dialog,"Выбор аватара",false);
                     app.Dispatcher.BeginInvoke(new Action(()=>{
                         var picker=app.Windows.Cast<Window>().Single(w=>w.Owner==dialog);
-                        Click(picker,"Инженерия");Click(picker,"⚙️",false);
+                        Click(picker,"Эмодзи");Click(picker,"Инженерия");Capture(picker,args,"emoji");Click(picker,"⚙️",false);
                     }),DispatcherPriority.ApplicationIdle);
                     Pump();
                     Click(dialog,"Сохранить",false);
