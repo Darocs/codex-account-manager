@@ -49,6 +49,8 @@ internal sealed partial class Shell : Window, IDisposable
     }
     private void OnSession(object sender,SessionSwitchEventArgs e)
     {
+        if(e.Reason is SessionSwitchReason.SessionLock or SessionSwitchReason.ConsoleDisconnect or SessionSwitchReason.RemoteDisconnect)
+            Dispatcher.InvokeAsync(LockArchive);
         if(e.Reason is SessionSwitchReason.ConsoleConnect or SessionSwitchReason.SessionUnlock or SessionSwitchReason.RemoteConnect)Dispatcher.InvokeAsync(Arrival);
     }
     private void Arrival()
@@ -64,10 +66,10 @@ internal sealed partial class Shell : Window, IDisposable
         Theme(Options.Appearance.Theme);
         nav.Children.Clear();var brand=Text("Codex",24);brand.FontWeight=FontWeights.Bold;nav.Children.Add(brand);
         var product=Text("Account Manager",14,"Quiet");product.Margin=new Thickness(0,0,0,28);nav.Children.Add(product);
-        var tabs=new[]{T("Профили","Profiles"),T("Настройки","Settings"),T("Диагностика","Diagnostics")};
+        var tabs=new[]{T("Профили","Profiles"),T("Настройки","Settings"),T("Диагностика","Diagnostics"),T("История","History")};
         for(int i=0;i<tabs.Length;i++){int n=i;var b=Button(tabs[i],()=>Navigate(n),tab==i);b.HorizontalContentAlignment=HorizontalAlignment.Left;nav.Children.Add(b);}
         page.Children.Clear();Widgets.Title(page,tabs[tab]);
-        if(tab==0)Profiles();else if(tab==1)Settings();else Diagnostics();
+        if(tab==0)Profiles();else if(tab==1)Settings();else if(tab==2)Diagnostics();else History();
         Tray();
     }
     private void Profiles()
@@ -152,6 +154,7 @@ internal sealed partial class Shell : Window, IDisposable
     }
     public void Dispose()
     {
+        archive?.Dispose();
         SystemEvents.SessionSwitch-=OnSession;SystemEvents.UserPreferenceChanged-=OnAppearance;integration.Dispose();
         tray.Visible=false;tray.ContextMenuStrip?.Dispose();tray.Icon?.Dispose();tray.Dispose();
     }

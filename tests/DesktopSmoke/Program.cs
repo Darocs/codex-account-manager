@@ -40,6 +40,22 @@ internal static class Program
             Check(store.HasBackup,"settings edit creates backup");
             Click(shell,"Диагностика");
             Check(Nodes<TextBlock>(shell).Any(x=>x.Text.Contains("Процессы Desktop")),"diagnostic page renders");
+            Click(shell,"История");
+            Check(Nodes<TextBlock>(shell).Any(x=>x.Text=="Личная история") && store.Read().Preferences.HistoryPath==null,"shared history opt-in is disabled on first use");
+            var archivePath=Path.Combine(root,"team.camhistory");
+            const string phrase="UI acceptance test phrase";
+            using(var source=SharedHistory.Open(archivePath,phrase,true))source.Add("Shared chat","Review the project decisions");
+            var vm=(ShellViewModel)shell.DataContext;
+            vm.Apply(vm.State with {Preferences=vm.State.Preferences with {HistoryPath=archivePath}});
+            Pump();
+            Nodes<PasswordBox>(shell).Single().Password=phrase;
+            Click(shell,"Разблокировать");
+            var until=DateTime.UtcNow.AddSeconds(15);
+            while(!Nodes<TextBox>(shell).Any(b=>b.IsReadOnly && b.Text=="Review the project decisions") && DateTime.UtcNow<until)
+            {Pump();Thread.Sleep(30);}
+            Check(Nodes<TextBox>(shell).Any(b=>b.IsReadOnly && b.Text=="Review the project decisions"),"unlock and display shared transcript in WPF");
+            Click(shell,"Оставить личную историю");
+            Check(store.Read().Preferences.HistoryPath==null && File.Exists(archivePath),"private mode detaches archive and preserves shared history");
             Click(shell,"Профили");shell.Close();Pump();Check(!shell.IsVisible,"close to tray");
             shell.Reveal();Pump();Check(shell.IsVisible,"reopen from tray command");
             return 0;

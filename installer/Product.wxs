@@ -2,7 +2,7 @@
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
   <Product Id="*" Name="Codex Account Manager" Language="1033" Version="$(var.Version)" Manufacturer="Codex Account Manager" UpgradeCode="49D453F4-42E5-43AD-B94E-27D0362D4284">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" InstallPrivileges="limited" Platform="x64"/>
-    <MajorUpgrade DowngradeErrorMessage="A newer version of Codex Account Manager is installed."/>
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of Codex Account Manager is installed."/>
     <MediaTemplate EmbedCab="yes" CompressionLevel="none"/>
     <Icon Id="AppIcon" SourceFile="$(var.Icon)"/><Property Id="ARPPRODUCTICON" Value="AppIcon"/>
     <Directory Id="TARGETDIR" Name="SourceDir"><Directory Id="LocalAppDataFolder"><Directory Id="ProgramsFolder" Name="Programs"><Directory Id="INSTALLDIR" Name="Codex Account Manager">

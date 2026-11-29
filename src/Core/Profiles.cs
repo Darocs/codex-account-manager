@@ -16,6 +16,7 @@ public sealed record Preferences
     public bool WarnTasks { get; init; } = true;
     public string Hotkey { get; init; } = "Off";
     public bool LogErrors { get; init; } = true;
+    public string? HistoryPath { get; init; }
 }
 public sealed record Catalog(int Schema, List<Profile> Profiles, Preferences Preferences)
 {

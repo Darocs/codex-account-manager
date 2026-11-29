@@ -10,3 +10,5 @@ auth.json
 *.bak
 settings.json
 publish/
+*.camhistory
+*.camhistory.lock

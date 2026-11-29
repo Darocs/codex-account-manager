@@ -86,6 +86,7 @@ internal sealed partial class Shell
     private void ApplySettings(Catalog next)
     {
         next.Validate();var old=Options;var options=next.Preferences;
+        if(!string.Equals(old.HistoryPath,options.HistoryPath,StringComparison.OrdinalIgnoreCase))LockArchive();
         integration.SetHotkey(options.Hotkey);
         try
         {

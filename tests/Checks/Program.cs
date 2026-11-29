@@ -68,6 +68,26 @@ try
     catch(IOException){Check("existing project config preserved",File.ReadAllText(config).Contains("medium"));}
     try { SharedProject.Write(repository,"unexpected"); throw new Exception("unexpected setting accepted"); }
     catch(InvalidDataException){Check("unlisted config value rejected",true);}
+    const string demoPhrase="sample local acceptance phrase";
+    var archiveFile=Path.Combine(root,"project.camhistory");
+    using var first=SharedHistory.Open(archiveFile,demoPhrase,true);
+    first.Add("First title","Transcript from profile A");
+    using var second=SharedHistory.Open(archiveFile,demoPhrase,false);
+    Check("second client reads explicitly shared transcript",second.Read().Single().Body=="Transcript from profile A");
+    second.Add("Next step","Continue in B");
+    first.Add("Return","Back in A");
+    Check("stale clients append without losing entries",second.Read().Count==3);
+    Check("title and transcript absent from plaintext file",!System.Text.Encoding.Latin1.GetString(File.ReadAllBytes(archiveFile)).Contains("Transcript from profile A") && !System.Text.Encoding.Latin1.GetString(File.ReadAllBytes(archiveFile)).Contains("First title"));
+    try { using var wrong=SharedHistory.Open(archiveFile,"incorrect sample passphrase",false); throw new Exception("wrong phrase accepted"); }
+    catch(System.Security.Cryptography.CryptographicException){Check("wrong phrase rejected",true);}
+    try {using var duplicate=SharedHistory.Open(archiveFile,demoPhrase,true);throw new Exception("archive overwritten");}
+    catch(IOException){Check("existing archive preserved",first.Read().Count==3);}
+    var damaged=File.ReadAllBytes(archiveFile);damaged[^1]^=1;File.WriteAllBytes(archiveFile,damaged);
+    try { first.Add("New","text");throw new Exception("invalid archive accepted");}
+    catch(System.Security.Cryptography.CryptographicException){Check("tampered archive rejected before overwrite",File.ReadAllBytes(archiveFile).SequenceEqual(damaged));}
+    second.Dispose();
+    try{second.Read();throw new Exception("unlocked after dispose");}
+    catch(ObjectDisposedException){Check("locked archive cannot be read",true);}
 }
 finally { Directory.Delete(root,true); }
 
