@@ -7,13 +7,28 @@ internal sealed partial class Shell
     private string Kind(string kind)=>kind switch{
         "chat"=>T("Чат","Chat"),"skill"=>T("Навык","Skill"),"plugin"=>T("Плагин","Plugin"),
         "mcp-manual"=>T("MCP · настроить вручную","MCP · manual setup"),_=>"MCP"};
+    private TaskCompletionSource<bool>? transferSelection;
+    private int transferViewGeneration;
+    private void CancelTransferSelection(){
+        transferViewGeneration++;
+        transferSelection?.TrySetResult(false);
+    }
+    private StackPanel TransferCard(string heading,double height)
+    {
+        var panel=new StackPanel();var card=Card(panel);card.MinHeight=height;card.Padding=new Thickness(20,20,20,20);card.BorderThickness=new Thickness(0);page.Children.Add(card);
+        var title=Text(heading,19);title.FontWeight=FontWeights.SemiBold;title.Margin=new Thickness(0,0,0,19);panel.Children.Add(title);return panel;
+    }
     private void AddTransfer()
     {
-        var g=Group(T("Пакет для сотрудника или другого устройства","Package for a colleague or another device"));
-        g.Children.Add(Text(T("Выбранные чаты, личные навыки, MCP и плагины в пакете под отдельной фразой.","Selected chats, personal skills, MCP and plugins in a passphrase-protected package."),13,"Quiet"));
-        var buttons=new WrapPanel();g.Children.Add(buttons);
-        buttons.Children.Add(Button(T("Экспорт пакета…","Export package…"),()=>Run(()=>Transfer(false))));
-        buttons.Children.Add(Button(T("Импорт пакета…","Import package…"),()=>Run(()=>Transfer(true))));
+        var g=TransferCard(T("Чем поделиться с сотрудником","What to share with a colleague"),270);
+        foreach(string label in new[]{T("Чаты из общей истории или Markdown","Chats from shared history or Markdown"),T("Личные навыки и их файлы","Personal skills and their files"),T("Подключения MCP","MCP connections"),T("Плагины из магазинов получателя","Plugins from the recipient’s marketplaces")}){
+            var row=Text(label,14,"Quiet");row.Height=35;g.Children.Add(row);
+        }
+        var buttons=new WrapPanel{Margin=new Thickness(0,10,0,0)};g.Children.Add(buttons);
+        foreach(bool import in new[]{false,true}){
+            var b=Button(import?T("Импорт пакета…","Import package…"):T("Экспорт пакета…","Export package…"),()=>Run(()=>Transfer(import)),!import);
+            b.Width=170;b.Height=36;b.Margin=new Thickness(0,0,15,0);buttons.Children.Add(b);
+        }
     }
     private string? PackagePhrase(bool create)
     {
@@ -26,7 +41,7 @@ internal sealed partial class Shell
     }
     private async Task Transfer(bool import)
     {
-        const string filter="CAM transfer|*.camtransfer";int generation=archiveGeneration;
+        const string filter="CAM transfer|*.camtransfer";int generation=archiveGeneration,viewGeneration=transferViewGeneration;
         WindowsDesktop.EnsurePrivateHome();
         string user=Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         string home=Environment.GetEnvironmentVariable("CODEX_HOME")??Path.Combine(user,".codex");
@@ -43,36 +58,9 @@ internal sealed partial class Shell
                 var chats=archive?.Read()??[];
                 choices=await Task.Run(()=>TransferBundle.Discover(home,[root,Path.Combine(user,".agents","skills")],chats));
             }
-            if(generation!=archiveGeneration)return;
-            var fields=new StackPanel();var w=Dialog(this,import?T("Импорт пакета","Import package"):T("Экспорт пакета","Export package"),fields);
-            fields.Children.Add(Text(import?T("Отметьте объекты из доверенного пакета. Для плагинов будут использованы магазины получателя. Существующие настройки сохранятся.","Select items from a trusted package. Plugins use the recipient’s marketplaces. Existing settings are preserved."):
-                T("Отметьте объекты для получателя. Чаты доступны из открытой общей истории или из выбранного Markdown. Проверьте содержимое выбранных навыков перед передачей.","Select items for the recipient. Chats come from unlocked shared history or selected Markdown. Review selected skill files before sharing."),13,"Quiet"));
-            var list=new StackPanel();fields.Children.Add(new ScrollViewer{Content=list,MaxHeight=330,VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
-            var options=new List<(CheckBox Check,ExportChoice Item)>();
-            var apply=Button(import?T("Импортировать выбранное","Import selection"):T("Сохранить пакет","Save package"),()=>w.DialogResult=true,true);apply.IsEnabled=false;
-            void Add(ExportChoice i,bool check=false){
-                string label=Kind(i.Kind)+"   "+i.Name;
-                if(import){var item=i.Read();if(item.Endpoint!=null)label+="   "+item.Endpoint;
-                    if(item.Files!=null)label+="   ("+item.Files.Count+T(" файлов)"," files)");}
-                var box=new CheckBox{Content=label,IsChecked=check};list.Children.Add(box);options.Add((box,i));
-                if(import && i.Read().Files is {} files)box.ToolTip=string.Join("\n",files.Keys);
-                if(i.Kind=="mcp"){var entry=i.Read();box.ToolTip=entry.Endpoint+(entry.TokenVariable==null?"":"\n"+entry.TokenVariable);}
-                if(!import && i.Kind=="skill")box.ToolTip=T("В пакет входят документы, скрипты и поддерживаемые ресурсы этого навыка.","The package includes this skill’s documents, scripts and supported resources.");
-                void Enabled()=>apply.IsEnabled=options.Any(x=>x.Check.IsChecked==true);
-                box.Click+=(_,_)=>Enabled();Enabled();
-            }
-            foreach(var choice in choices)Add(choice);
-            if(!import)fields.Children.Add(Button(T("Добавить чат из Markdown…","Add a Markdown chat…"),()=>{
-                var f=new OpenFileDialog{Filter="Markdown|*.md;*.markdown;*.txt"};if(f.ShowDialog(w)!=true)return;
-                try{var file=new FileInfo(f.FileName);if(file.Length>SharedHistory.MaxText*4)throw new InvalidDataException();
-                    var body=File.ReadAllText(file.FullName);var name=Path.GetFileNameWithoutExtension(f.FileName);
-                    if(string.IsNullOrWhiteSpace(body) || body.Length>SharedHistory.MaxText || name.Length>120)throw new InvalidDataException();
-                    var chat=new HistoryEntry(Guid.NewGuid(),DateTimeOffset.UtcNow,name,body);Add(new("chat",name,()=>new("chat",name,Chat:chat)),true);
-                }catch(Exception ex) when(ex is IOException or InvalidDataException or UnauthorizedAccessException){MessageBox.Show(w,T("Проверьте размер и доступ к текстовому файлу.","Check text file length and access."));}
-            }));
-            fields.Children.Add(apply);
-            if(w.ShowDialog()!=true || generation!=archiveGeneration)return;
-            var selected=options.Where(x=>x.Check.IsChecked==true).Select(x=>x.Item).ToList();
+            if(generation!=archiveGeneration || viewGeneration!=transferViewGeneration || tab!=5)return;
+            var selected=await SelectTransferItems(import,choices);
+            if(selected.Count==0 || generation!=archiveGeneration)return;
             if(!import){
                 var save=new SaveFileDialog{Filter=filter,FileName="team.camtransfer"};if(save.ShowDialog(this)!=true)return;
                 if(File.Exists(save.FileName)){status.Text=T("Укажите новое имя пакета.","Choose a new filename.");return;}
@@ -110,6 +98,43 @@ internal sealed partial class Shell
         }catch(Exception ex) when(ex is CryptographicException or IOException or InvalidDataException or UnauthorizedAccessException or JsonException or Tomlyn.TomlException){
             status.Text=T("Проверьте фразу, доступ, состав пакета и свободное имя файла.","Check the passphrase, file access, package contents and destination filename.");}
     }
+    internal async Task<List<ExportChoice>> SelectTransferItems(bool import,List<ExportChoice> choices)
+    {
+        var pick=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);transferSelection=pick;
+        while(page.Children.Count>1)page.Children.RemoveAt(1);
+        var fields=TransferCard(import?T("Импорт пакета","Import package"):T("Экспорт пакета","Export package"),345);
+        var hint=Text(T("Выберите объекты для переноса","Choose items to transfer"),14,"Quiet");fields.Children.Add(hint);
+        var list=new StackPanel{Margin=new Thickness(0,14,0,29)};fields.Children.Add(new ScrollViewer{Content=list,MaxHeight=315,VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
+        var options=new List<(CheckBox Check,ExportChoice Item)>();
+        var apply=Button(import?T("Импортировать выбранное","Import selection"):T("Сохранить пакет","Save package"),()=>pick.TrySetResult(true),true);apply.IsEnabled=false;apply.Width=215;apply.Height=36;apply.Margin=new Thickness(0);
+        void Add(ExportChoice i,bool check=false){
+            string label=Kind(i.Kind)+"   "+i.Name;
+            if(import){var item=i.Read();if(item.Endpoint!=null)label+="   "+item.Endpoint;
+                if(item.Files!=null)label+="   ("+item.Files.Count+T(" файлов)"," files)");}
+            var box=new CheckBox{Content=label,IsChecked=check,Style=(Style)FindResource("MarkCheck"),Height=39};list.Children.Add(box);options.Add((box,i));
+            if(import && i.Read().Files is {} files)box.ToolTip=string.Join("\n",files.Keys);
+            if(i.Kind=="mcp"){var entry=i.Read();box.ToolTip=entry.Endpoint+(entry.TokenVariable==null?"":"\n"+entry.TokenVariable);}
+            if(!import && i.Kind=="skill")box.ToolTip=T("В пакет входят документы, скрипты и поддерживаемые ресурсы этого навыка.","The package includes this skill’s documents, scripts and supported resources.");
+            void Enabled()=>apply.IsEnabled=options.Any(x=>x.Check.IsChecked==true);
+            box.Click+=(_,_)=>Enabled();Enabled();
+        }
+        foreach(var choice in choices)Add(choice);
+        var buttons=new WrapPanel();fields.Children.Add(buttons);apply.Margin=new Thickness(0,0,10,0);buttons.Children.Add(apply);
+        if(!import)buttons.Children.Add(Button(T("Добавить чат из Markdown…","Add a Markdown chat…"),()=>{
+            var f=new OpenFileDialog{Filter="Markdown|*.md;*.markdown;*.txt"};if(f.ShowDialog(this)!=true)return;
+            try{var file=new FileInfo(f.FileName);if(file.Length>SharedHistory.MaxText*4)throw new InvalidDataException();
+                var body=File.ReadAllText(file.FullName);var name=Path.GetFileNameWithoutExtension(f.FileName);
+                if(string.IsNullOrWhiteSpace(body) || body.Length>SharedHistory.MaxText || name.Length>120)throw new InvalidDataException();
+                var chat=new HistoryEntry(Guid.NewGuid(),DateTimeOffset.UtcNow,name,body);Add(new("chat",name,()=>new("chat",name,Chat:chat)),true);
+            }catch(Exception ex) when(ex is IOException or InvalidDataException or UnauthorizedAccessException){MessageBox.Show(this,T("Проверьте размер и доступ к текстовому файлу.","Check text file length and access."));}
+        }));
+        bool accepted;
+        try{accepted=await pick.Task;}
+        finally{transferSelection=null;if(tab==5)Render();}
+        if(!accepted)return [];
+        return options.Where(x=>x.Check.IsChecked==true).Select(x=>x.Item).ToList();
+    }
+
     internal static async Task RegisterExtension(TransferItem i,CancellationToken ct)
     {
         var package=WindowsDesktop.Find()??throw new InvalidOperationException("MISSING_CODEX");

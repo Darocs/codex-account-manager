@@ -6,14 +6,12 @@ internal sealed partial class Shell
     private readonly CancellationTokenSource closing=new();
     private void AddUpdates()
     {
-        var group=Group(T("Обновления менеджера","Manager updates"));
-        var note=Text(T("Установлена ","Installed ")+VersionLabel,13,"Quiet");group.Children.Add(note);
-        var actions=new WrapPanel();group.Children.Add(actions);
+        var actions=CompactCard(T("Обновления менеджера","Manager updates"),T("Установлена ","Installed ")+VersionLabel,out var note);
         async Task Check(string? folder)
         {
             try{
                 note.Text=T("Проверяю версии…","Checking releases…");
-                bool installed=string.Equals(Environment.ProcessPath,Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs","Codex Account Manager","CodexAccountManager.exe"),StringComparison.OrdinalIgnoreCase);
+                bool installed=DesktopShortcut.IsInstalled(Environment.ProcessPath);
                 var ext=installed?"msi":"exe";
                 var asset=folder==null?await ReleaseFeed.Online(ext,VersionText,closing.Token):await Task.Run(()=>ReleaseFeed.Folder(folder,ext,VersionText));
                 if(asset==null){note.Text=T("Более новой версии нет.","You have the latest version.");return;}
@@ -36,8 +34,10 @@ internal sealed partial class Shell
              catch(Exception e) when(e is IOException or UnauthorizedAccessException or JsonException or System.ComponentModel.Win32Exception){
                 note.Text=folder==null?T("Для приватного GitHub нужен установленный GitHub CLI с доступом к репозиторию. Можно скачать файлы выпуска в одну папку и выбрать её здесь.","Private GitHub requires an authenticated GitHub CLI installation. You can also download release files into one folder and select it here."):T("Проверьте доступ к папке выпуска.","Check release folder access.");}
         }
-        actions.Children.Add(Button(T("Проверить обновления","Check for updates"),()=>Run(()=>Check(null))));
-        actions.Children.Add(Button(T("Из папки выпуска…","From release folder…"),()=>{var d=new OpenFolderDialog();if(d.ShowDialog(this)==true)Run(()=>Check(d.FolderName));}));
-        actions.Children.Add(Button(T("Открыть релизы","Open releases"),()=>Run(()=>{Process.Start(new ProcessStartInfo(ReleaseFeed.ReleasePage){UseShellExecute=true});return Task.CompletedTask;})));
+        var folder=Button(T("Из папки выпуска…","From release folder…"),()=>{var d=new OpenFolderDialog();if(d.ShowDialog(this)==true)Run(()=>Check(d.FolderName));});
+        folder.Width=162;folder.Height=33;folder.Margin=new Thickness(0,0,12,0);actions.Children.Add(folder);
+        var check=Button(T("Проверить обновления","Check for updates"),()=>Run(()=>Check(null)));check.Width=196;check.Height=33;check.Margin=new Thickness(0);actions.Children.Add(check);
+        var menu=new ContextMenu();var releases=new MenuItem{Header=T("Открыть релизы","Open releases")};
+        releases.Click+=(_,_)=>Run(()=>{Process.Start(new ProcessStartInfo(ReleaseFeed.ReleasePage){UseShellExecute=true});return Task.CompletedTask;});menu.Items.Add(releases);check.ContextMenu=menu;
     }
 }

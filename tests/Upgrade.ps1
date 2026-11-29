@@ -3,7 +3,8 @@ param([Parameter(Mandatory)][string]$PreviousMsi,[Parameter(Mandatory)][string]$
 $ErrorActionPreference = 'Stop'
 $target = Join-Path $env:LOCALAPPDATA 'Programs/Codex Account Manager/CodexAccountManager.exe'
 $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Codex Account Manager.lnk'
-if ((Test-Path -LiteralPath $target) -or (Test-Path -LiteralPath $shortcut)) { throw 'Requires a clean test account' }
+$desktopLink = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'Codex Account Manager.lnk'
+if ((Test-Path -LiteralPath $desktopLink) -or (Test-Path -LiteralPath $target) -or (Test-Path -LiteralPath $shortcut)) { throw 'Requires a clean test account' }
 function Install([string]$action,[string]$msi) {
     $file = (Resolve-Path -LiteralPath $msi).Path
     $run = Start-Process msiexec.exe -ArgumentList @($action,('"'+$file+'"'),'/qn','/norestart') -Wait -PassThru -WindowStyle Hidden
@@ -21,7 +22,9 @@ try {
     $shell = New-Object -ComObject WScript.Shell
     $actual = $shell.CreateShortcut($shortcut).TargetPath
     if ([IO.Path]::GetFullPath($actual) -ne [IO.Path]::GetFullPath($target)) { throw 'Incorrect Start menu target' }
-    Write-Output 'PASS MSI upgrade from RC 3 and Start menu shortcut'
+    if (!(Test-Path -LiteralPath $desktopLink) -or $shell.CreateShortcut($desktopLink).TargetPath -ne $target) { throw 'Incorrect desktop shortcut after upgrade' }
+    Write-Output 'PASS MSI upgrade from RC 4, Start menu and desktop targets'
 } finally {
     if ($installed) { Install '/x' $installed }
 }
+if (Test-Path -LiteralPath $desktopLink) { throw 'Uninstall left the MSI desktop shortcut' }

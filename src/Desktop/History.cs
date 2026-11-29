@@ -11,7 +11,7 @@ internal sealed partial class Shell
 
     private void LockArchive()
     {
-        draftTransfer?.Cancel();
+        CancelTransferSelection();draftTransfer?.Cancel();
         archiveGeneration++;
         archive?.Dispose();
         archive=null;
@@ -21,7 +21,7 @@ internal sealed partial class Shell
     private void History()
     {
         var content=new StackPanel();
-        page.Children.Add(Card(content));
+        var container=Card(content);page.Children.Add(container);
         if(archive==null)
         {
             bool linked=!string.IsNullOrEmpty(Options.HistoryPath);
@@ -67,13 +67,13 @@ internal sealed partial class Shell
         }
 
         var active=archive;
-        content.Children.Add(Text(T("Общая история","Shared history"),19));
-        content.Children.Add(Text(active.Location,12,"Quiet"));
-        var commands=new WrapPanel();
-        commands.Children.Add(Button(T("Обновить список","Refresh"),()=>Navigate(3)));
-        commands.Children.Add(Button(T("Заблокировать","Lock"),LockArchive));
-        commands.Children.Add(Button(T("Оставить личную историю","Use private history"),DetachArchive));
-        content.Children.Add(commands);
+        container.Padding=new Thickness(20,16,20,20);container.MinHeight=335;container.Margin=new Thickness(0,0,0,23);
+        var options=new ContextMenu();
+        void Command(string caption,Action action){var m=new MenuItem{Header=caption};m.Click+=(_,_)=>action();options.Items.Add(m);}
+        Command(T("Обновить список","Refresh list"),()=>Navigate(3));Command(T("Открыть Codex","Open Codex"),()=>Run(desktop.OpenAsync));Command(T("Оставить личную историю","Use private history"),DetachArchive);
+        var archiveMenu=Button(T("Архив проекта","Project archive"),()=>options.IsOpen=true);archiveMenu.ContextMenu=options;options.PlacementTarget=archiveMenu;
+        archiveMenu.Background=Brushes.Transparent;archiveMenu.BorderThickness=new Thickness(0);archiveMenu.Padding=new Thickness(0);archiveMenu.Margin=new Thickness(0);archiveMenu.HorizontalAlignment=HorizontalAlignment.Left;
+        archiveMenu.SetResourceReference(Control.ForegroundProperty,"Quiet");archiveMenu.FontWeight=FontWeights.Normal;archiveMenu.ToolTip=active.Location;content.Children.Add(archiveMenu);
         List<HistoryEntry> entries;
         try{entries=active.Read();}
         catch(Exception ex) when(ex is IOException or CryptographicException or UnauthorizedAccessException or InvalidDataException or JsonException)
@@ -81,12 +81,13 @@ internal sealed partial class Shell
 
         if(entries.Count>0)
         {
-            var choose=new ComboBox {Margin=new Thickness(0,12,0,6),Padding=new Thickness(7)};
-            foreach(var e in entries.AsEnumerable().Reverse())
-                choose.Items.Add(new ComboBoxItem {Content=e.Created.ToLocalTime().ToString("g")+"  "+e.Title,Tag=e});
-            var preview=Editor(true);
-            choose.SelectionChanged+=(_,_)=>preview.Text=((HistoryEntry)((ComboBoxItem)choose.SelectedItem).Tag).Body;
-            choose.SelectedIndex=0;content.Children.Add(choose);content.Children.Add(preview);
+            var choose=new ComboBox{Style=(Style)FindResource("EntryPicker"),HorizontalAlignment=HorizontalAlignment.Left,MaxWidth=640,Margin=new Thickness(0,18,0,0),FontSize=22,FontWeight=FontWeights.SemiBold};
+            System.Windows.Automation.AutomationProperties.SetName(choose,T("Выбрать запись","Select entry"));choose.ToolTip=T("Выбрать запись","Select entry");
+            foreach(var e in entries.AsEnumerable().Reverse())choose.Items.Add(new ComboBoxItem{Content=e.Title,Tag=e,FontSize=14});
+            var date=Text("",12,"Quiet");date.Margin=new Thickness(0,13,0,22);
+            var preview=Editor(true);preview.Height=99;preview.Margin=new Thickness(0,24,0,14);preview.Padding=new Thickness(0);preview.FontSize=15;preview.Background=Brushes.Transparent;preview.BorderThickness=new Thickness(0);
+            choose.SelectionChanged+=(_,_)=>{if(choose.SelectedItem is ComboBoxItem{Tag:HistoryEntry e}){preview.Text=e.Body;date.Text=e.Created.ToLocalTime().ToString(Options.Appearance.Language=="ru"?"d MMMM yyyy":"MMMM d, yyyy",System.Globalization.CultureInfo.GetCultureInfo(Options.Appearance.Language));}};
+            choose.SelectedIndex=0;content.Children.Add(choose);content.Children.Add(date);content.Children.Add(Divider());content.Children.Add(preview);
             var actions=new WrapPanel();content.Children.Add(actions);
             actions.Children.Add(Button(T("Продолжить в Codex","Continue in Codex"),()=>Run(async()=>{
                 if(!ReferenceEquals(active,archive) || choose.SelectedItem is not ComboBoxItem { Tag: HistoryEntry selected })return;
@@ -115,10 +116,18 @@ internal sealed partial class Shell
                 status.Text=T("Вставьте контекст в новый чат Codex и добавьте свою задачу.","Paste the context into a new Codex chat and add your task.");
                 return Task.CompletedTask;
             })));
-            actions.Children.Add(Button(T("Открыть Codex","Open Codex"),()=>Run(desktop.OpenAsync)));
-        }
-        var add=new StackPanel();page.Children.Add(Card(add));
-        add.Children.Add(Text(T("Добавить чат или фрагмент","Add a chat or excerpt"),18));
+            int index=0;foreach(Button b in actions.Children){b.Width=index++==0?204:192;b.Height=42;b.Margin=new Thickness(0,0,14,0);}
+        }else content.Children.Add(Text(T("В архиве пока нет записей.","This archive has no entries yet."),15,"Quiet"));
+        var addRow=new DockPanel{Height=115};var addButton=Button(T("Добавить запись","Add entry"),()=>AddHistoryEntry(active));
+        addButton.Width=169;addButton.Height=39;addButton.VerticalAlignment=VerticalAlignment.Center;addButton.Margin=new Thickness(0);
+        DockPanel.SetDock(addButton,Dock.Right);addRow.Children.Add(addButton);
+        var desc=new StackPanel{VerticalAlignment=VerticalAlignment.Center};var title=Text(T("Добавить чат или фрагмент","Add a chat or excerpt"),17);title.FontWeight=FontWeights.SemiBold;desc.Children.Add(title);
+        var hint=Text(T("Выберите текст, которым хотите поделиться.","Choose the text you want to share."),14,"Quiet");hint.Margin=new Thickness(0,17,0,0);desc.Children.Add(hint);addRow.Children.Add(desc);
+        var addCard=Card(addRow);addCard.Padding=new Thickness(20,0,24,0);page.Children.Add(addCard);
+    }
+    private void AddHistoryEntry(SharedHistory active)
+    {
+        var add=new StackPanel();var dialog=Dialog(this,T("Добавить чат или фрагмент","Add a chat or excerpt"),add);
         add.Children.Add(Text(T("Название записи","Entry title"),13,"Quiet"));
         var title=new TextBox{MaxLength=120};add.Children.Add(title);
         add.Children.Add(Text(T("Вставьте Markdown или краткий итог. Проверьте текст перед передачей другим профилям.","Paste Markdown or a summary. Review the text before sharing it with other profiles."),13,"Quiet"));
@@ -128,9 +137,9 @@ internal sealed partial class Shell
             if(string.IsNullOrWhiteSpace(title.Text)||string.IsNullOrWhiteSpace(body.Text))
             {status.Text=T("Укажите название и текст.","Enter a title and text.");return Task.CompletedTask;}
             if(Ask(T("Передать этот текст всем владельцам фразы выбранного архива?","Share this text with all passphrase holders for this archive?")))
-            {active.Add(title.Text,body.Text);Navigate(3);status.Text=T("Запись добавлена.","Entry added.");}
+            {active.Add(title.Text,body.Text);dialog.DialogResult=true;Navigate(3);status.Text=T("Запись добавлена.","Entry added.");}
             return Task.CompletedTask;
-        }),true));
+        }),true));dialog.ShowDialog();
     }
 
     private static TextBox Editor(bool readOnly)=>new(){AcceptsReturn=true,IsReadOnly=readOnly,Height=125,MaxLength=SharedHistory.MaxText,

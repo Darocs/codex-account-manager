@@ -10,8 +10,13 @@
         <File Id="ManagerExe" Source="$(var.Executable)" Name="CodexAccountManager.exe" KeyPath="yes"/>
         <Shortcut Id="Launch" Directory="ProgramMenuFolder" Name="Codex Account Manager" Target="[#ManagerExe]" WorkingDirectory="INSTALLDIR" Icon="AppIcon"/>
       </Component>
-    </Directory></Directory></Directory><Directory Id="ProgramMenuFolder"/></Directory>
-    <Feature Id="Main" Title="Codex Account Manager" Level="1"><ComponentRef Id="Application"/></Feature>
+    </Directory></Directory></Directory><Directory Id="ProgramMenuFolder"/>
+      <Directory Id="DesktopFolder"><Component Id="DesktopLink" Guid="E4496B60-C546-458B-9D0A-F2B26CF529E1" Win64="yes">
+        <Shortcut Id="LaunchDesktop" Name="Codex Account Manager" Target="[#ManagerExe]" WorkingDirectory="INSTALLDIR" Icon="AppIcon"/>
+        <RegistryValue Root="HKCU" Key="Software\CodexAccountManager\Installer" Name="DesktopShortcut" Type="integer" Value="1" KeyPath="yes"/>
+      </Component></Directory>
+    </Directory>
+    <Feature Id="Main" Title="Codex Account Manager" Level="1"><ComponentRef Id="Application"/><ComponentRef Id="DesktopLink"/></Feature>
     <CustomAction Id="ForgetOwnedStartup" FileKey="ManagerExe" ExeCommand="--uninstall-startup" Execute="deferred" Impersonate="yes" Return="ignore"/>
     <InstallExecuteSequence><Custom Action="ForgetOwnedStartup" Before="RemoveFiles">Installed AND REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE</Custom></InstallExecuteSequence>
   </Product>

@@ -6,8 +6,11 @@
     <ApplicationIcon>../../assets/manager.ico</ApplicationIcon><StartupObject>AccountManager.Desktop.Entry</StartupObject>
     <DebugType>embedded</DebugType>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(PublishSingleFile)' == 'true'"><DefineConstants>$(DefineConstants);CAM_SINGLE_FILE</DefineConstants></PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Windows/Windows.csproj"/>
+    <Resource Include="../../assets/fonts/*.ttf" Link="Fonts/%(Filename)%(Extension)"/>
+    <Resource Include="../../assets/fonts/LICENSE.txt" Link="Fonts/LICENSE.txt"/>
     <Resource Include="../../assets/manager.ico" Link="manager.ico"/>
     <Resource Include="../../assets/ThirdPartyNotices.txt" Link="ThirdPartyNotices.txt"/>
     <Resource Include="../../assets/work-emoji.png" Link="work-emoji.png"/>

@@ -10,7 +10,7 @@ using AccountManager.Core;
 using AccountManager.Desktop;
 using AccountManager.Windows;
 
-internal static class Program
+internal static partial class Program
 {
     [STAThread] static int Main(string[] args)
     {
@@ -21,6 +21,17 @@ internal static class Program
         try
         {
             Directory.CreateDirectory(root);
+            if(Array.IndexOf(args,"--visual") is int index && index>=0){VerifyDesign(root,args[index+1]);return 0;}
+            var redirected=Directory.CreateDirectory(Path.Combine(root,"OneDrive","Рабочий стол")).FullName;
+            string portable=Path.Combine(root,"Portable manager.exe"),moved=Path.Combine(root,"Moved manager.exe");
+            File.WriteAllText(portable,"test");File.WriteAllText(moved,"test");
+            Check(DesktopShortcut.EnsurePortable(redirected,portable) && DesktopShortcut.EnsurePortable(redirected,moved),"portable shortcut follows the executable to its new location");
+            dynamic links=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell",true)!)!;
+            dynamic shortcut=links.CreateShortcut(Directory.GetFiles(redirected,"*.lnk").Single());
+            Check((string)shortcut.TargetPath==moved && (string)shortcut.WorkingDirectory==root,"desktop shortcut in a redirected Unicode folder targets the new EXE");
+            shortcut.Description="User shortcut";shortcut.Save();
+            Check(!DesktopShortcut.EnsurePortable(redirected,portable),"preserve an independently edited shortcut");
+            System.Runtime.InteropServices.Marshal.FinalReleaseComObject(shortcut);System.Runtime.InteropServices.Marshal.FinalReleaseComObject(links);
             Task.Run(()=>TransferChecks.Run(root,args.Contains("--live-transfer"))).GetAwaiter().GetResult();
             using var shell=new Shell(store,Catalog.Empty,new WindowsDesktop());
             app.MainWindow=shell;shell.Start(false); Pump();
@@ -45,7 +56,7 @@ internal static class Program
                 {
                     var dialog=app.Windows.Cast<Window>().Single(w=>w!=shell);
                     var fields=Nodes<TextBox>(dialog).ToArray();
-                    fields[1].Text="Smoke";Nodes<CheckBox>(dialog).Single().IsChecked=false;
+                    Nodes<TextBox>(dialog).Single(f=>AutomationProperties.GetName(f)=="Название профиля").Text="Smoke";Nodes<CheckBox>(dialog).Single().IsChecked=false;
                     Click(dialog,"Выбор аватара",false);
                     app.Dispatcher.BeginInvoke(new Action(()=>{
                         var picker=app.Windows.Cast<Window>().Single(w=>w.Owner==dialog);
@@ -70,7 +81,7 @@ internal static class Program
             Click(shell,"Настройки");
             Check(store.HasBackup,"settings edit creates backup");
             Click(shell,"Диагностика");
-            Check(Nodes<TextBlock>(shell).Any(x=>x.Text.Contains("Процессы Desktop")),"diagnostic page renders");
+            Check(Nodes<TextBlock>(shell).Any(x=>x.Text=="Способ установки"),"diagnostic page renders");
             Click(shell,"История");
             Check(Nodes<TextBlock>(shell).Any(x=>x.Text=="Личная история") && store.Read().Preferences.HistoryPath==null,"shared history opt-in is disabled on first use");
             var archivePath=Path.Combine(root,"team.camhistory");
@@ -113,7 +124,10 @@ internal static class Program
                 Click(shell,"Продолжить в Codex");
                 CheckDraft(shell,longSample);
             }
-            Click(shell,"Оставить личную историю");
+            Click(shell,"Архив проекта");
+            var menu=Nodes<Button>(shell).Single(b=>Equals(b.Content,"Архив проекта")).ContextMenu;
+            var detach=menu.Items.OfType<MenuItem>().Single(i=>Equals(i.Header,"Оставить личную историю"));
+            detach.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));menu.IsOpen=false;Pump();
             Check(store.Read().Preferences.HistoryPath==null && File.Exists(archivePath),"private mode detaches archive and preserves shared history");
             Click(shell,"Профили");shell.Close();Pump();Check(!shell.IsVisible,"close to tray");
             shell.Reveal();Pump();Check(shell.IsVisible,"reopen from tray command");

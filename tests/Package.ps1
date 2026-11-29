@@ -22,7 +22,10 @@ if (!$InstallOnCleanAccount) { return }
 
 $installDir = Join-Path $env:LOCALAPPDATA 'Programs/Codex Account Manager'
 $dataDir = Join-Path $env:LOCALAPPDATA 'CodexAccountManager'
-if ((Test-Path $installDir) -or (Test-Path $dataDir)) { throw 'Full MSI test requires a clean manager account' }
+$desktopDir = [Environment]::GetFolderPath('DesktopDirectory')
+$portableLink = Join-Path $desktopDir 'Codex Account Manager (portable).lnk'
+$msiLink = Join-Path $desktopDir 'Codex Account Manager.lnk'
+if ((Test-Path -LiteralPath $portableLink) -or (Test-Path -LiteralPath $msiLink) -or (Test-Path $installDir) -or (Test-Path $dataDir)) { throw 'Full MSI test requires a clean manager account' }
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
 function Invoke-Button($window, [string]$name) {
     $condition = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty,$name)
@@ -40,20 +43,35 @@ function Test-EntryPoint([string]$path) {
         if ([DateTime]::UtcNow -gt $limit) { throw 'Application window timeout' }
     } until ($app.MainWindowHandle -ne [IntPtr]::Zero)
     $window = [System.Windows.Automation.AutomationElement]::FromHandle($app.MainWindowHandle)
-    Invoke-Button $window 'Настройки'
-    Start-Sleep -Milliseconds 500
-    Invoke-Button $window 'Выйти из менеджера'
+    Invoke-Button $window 'Меню приложения'
+    $condition = [System.Windows.Automation.AndCondition]::new(
+        [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ProcessIdProperty,$app.Id),
+        [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty,'Выйти из менеджера'))
+    $limit = [DateTime]::UtcNow.AddSeconds(8)
+    do {
+        Start-Sleep -Milliseconds 100
+        $quit = [System.Windows.Automation.AutomationElement]::RootElement.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$condition)
+    } until ($quit -or [DateTime]::UtcNow -gt $limit)
+    if (!$quit) { throw 'Quit command missing from the application menu' }
+    $quit.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     if (!$app.WaitForExit(10000) -or $app.ExitCode -ne 0) { throw 'Application failed to exit normally' }
     Write-Output 'PASS standalone WPF startup, settings and graceful exit'
 }
 Test-EntryPoint $exe
+$linkShell = New-Object -ComObject WScript.Shell
+if (!(Test-Path -LiteralPath $portableLink) -or $linkShell.CreateShortcut($portableLink).TargetPath -ne $exe) { throw 'Portable launch did not create the desktop shortcut' }
+Test-EntryPoint $portableLink
 Invoke-Msi @('/i', ('"'+$msi+'"'), '/qn','/norestart')
 try {
     $installed = Join-Path $installDir 'CodexAccountManager.exe'
     if ((Get-FileHash $installed).Hash -ne (Get-FileHash $exe).Hash) { throw 'Installed payload mismatch' }
-    Test-EntryPoint $installed
+    if (!(Test-Path -LiteralPath $msiLink) -or $linkShell.CreateShortcut($msiLink).TargetPath -ne $installed) { throw 'Wrong desktop shortcut after clean MSI install' }
+    Test-EntryPoint $msiLink
 } finally {
     Invoke-Msi @('/x', ('"'+$msi+'"'), '/qn','/norestart')
 }
 if (Test-Path (Join-Path $installDir 'CodexAccountManager.exe')) { throw 'MSI uninstall incomplete' }
-Write-Output 'PASS per-user MSI install and uninstall'
+if (Test-Path -LiteralPath $msiLink) { throw 'Uninstall left the MSI desktop shortcut' }
+if (!(Test-Path -LiteralPath $portableLink) -or $linkShell.CreateShortcut($portableLink).TargetPath -ne $exe) { throw 'MSI affected the portable shortcut' }
+Remove-Item -LiteralPath $portableLink
+Write-Output 'PASS clean MSI install, both desktop shortcuts start the app, and independent uninstall'

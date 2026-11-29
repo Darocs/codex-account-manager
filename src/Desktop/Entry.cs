@@ -6,6 +6,7 @@ internal static class Entry
     public static int Main(string[] args)
     {
         if (args.SequenceEqual(["--uninstall-startup"])) { Integration.ForgetOwnedStartup(); return 0; }
+        bool shortcutReady = DesktopShortcut.EnsureForLaunch(args);
         var host = new WindowsDesktop();
         string id = "CodexAccountManager." + host.CurrentSid;
         using var mutex = new Mutex(true, @"Global\" + id, out bool first);
@@ -35,6 +36,7 @@ internal static class Entry
             try
             {
                 window.Start(args.Contains("--login"));
+                if(!shortcutReady)window.ShortcutUnavailable();
                 return app.Run();
             }
             finally { registration.Unregister(null); }

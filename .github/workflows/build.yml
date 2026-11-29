@@ -29,16 +29,16 @@ jobs:
         run: dotnet run --project tests/DesktopSmoke -c Release --no-build -- --github-feed
       - name: Verify MSI payload
         shell: pwsh
-        run: ./tests/Package.ps1
-      - name: Verify upgrade and Start menu shortcut
+        run: ./tests/Package.ps1 -InstallOnCleanAccount
+      - name: Verify upgrade and both MSI shortcuts
         if: github.event_name == 'push'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           $previous = Join-Path $env:RUNNER_TEMP 'previous-manager.msi'
-          gh release download v0.1.0-rc.3 --repo $env:GITHUB_REPOSITORY --pattern '*.msi' --output $previous
-          if ($LASTEXITCODE) { throw 'Unable to obtain RC 3' }
+          gh release download v0.1.0-rc.4 --repo $env:GITHUB_REPOSITORY --pattern '*.msi' --output $previous
+          if ($LASTEXITCODE) { throw 'Unable to obtain RC 4' }
           ./tests/Upgrade.ps1 -PreviousMsi $previous -NewMsi (Get-Item artifacts/*.msi).FullName -ExpectedExe (Get-Item artifacts/*.exe).FullName
       - uses: actions/upload-artifact@v4
         with:

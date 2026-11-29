@@ -19,7 +19,7 @@ internal sealed partial class Shell
         grid.RowDefinitions.Add(new(){Height=new GridLength(52)});grid.RowDefinitions.Add(new());
         grid.ColumnDefinitions.Add(new(){Width=new GridLength(198)});grid.ColumnDefinitions.Add(new());
         var bar=new DockPanel();bar.SetResourceReference(BackgroundProperty,"Side");
-        Grid.SetColumnSpan(bar,2);grid.Children.Add(bar);
+        var top=new Border{Child=bar,BorderThickness=new Thickness(0,0,0,1)};top.SetResourceReference(Border.BorderBrushProperty,"Line");Grid.SetColumnSpan(top,2);grid.Children.Add(top);
         var commands=new StackPanel{Orientation=Orientation.Horizontal};DockPanel.SetDock(commands,Dock.Right);bar.Children.Add(commands);
         for(int i=0;i<3;i++)
         {
@@ -30,16 +30,23 @@ internal sealed partial class Shell
             WindowChrome.SetIsHitTestVisibleInChrome(button,true);commands.Children.Add(button);
         }
         var brand=new StackPanel{Orientation=Orientation.Horizontal,Margin=new Thickness(17,0,8,0)};
-        brand.Children.Add(new Image{Width=30,Height=30,Source=BitmapFrame.Create(new Uri("pack://application:,,,/CodexAccountManager;component/manager.ico"))});
+        var brandIcon=new IconBitmapDecoder(new Uri("pack://application:,,,/CodexAccountManager;component/manager.ico"),BitmapCreateOptions.PreservePixelFormat,BitmapCacheOption.OnLoad);
+        brand.Children.Add(new Image{Width=30,Height=30,Source=brandIcon.Frames.OrderBy(f=>Math.Abs(f.PixelWidth-32)).First()});
         var title=Text(Title,16);title.FontWeight=FontWeights.SemiBold;title.Margin=new Thickness(10,0,18,0);brand.Children.Add(title);
-        brand.Children.Add(captionVersion);bar.Children.Add(brand);
+        brand.Children.Add(captionVersion);
+        var brandMenu=new ContextMenu();
+        void Command(string label,Action invoke){var m=new MenuItem{Header=label};m.Click+=(_,_)=>invoke();brandMenu.Items.Add(m);}
+        var appMenu=Button("",()=>brandMenu.IsOpen=true);appMenu.Content=brand;appMenu.ContextMenu=brandMenu;brandMenu.PlacementTarget=appMenu;
+        brandMenu.Opened+=(_,_)=>{brandMenu.Items.Clear();Command(T("Подробная диагностика","Diagnostic details"),TechnicalDetails);Command(T("Лицензии компонентов","Third-party notices"),Notices);Command(T("Выйти из менеджера","Quit manager"),Quit);};
+        appMenu.HorizontalAlignment=HorizontalAlignment.Left;appMenu.Background=Brushes.Transparent;appMenu.BorderThickness=new Thickness(0);appMenu.Padding=new Thickness(0);appMenu.Margin=new Thickness(0);
+        appMenu.ToolTip=T("Меню приложения","Application menu");AutomationProperties.SetName(appMenu,T("Меню приложения","Application menu"));WindowChrome.SetIsHitTestVisibleInChrome(appMenu,true);bar.Children.Add(appMenu);
         StateChanged+=(_,_)=>UpdateCaption();
         var rail=new DockPanel();
-        var foot=new StackPanel{Orientation=Orientation.Horizontal,Margin=new Thickness(13,0,0,16)};
+        var foot=new StackPanel{Orientation=Orientation.Horizontal,Margin=new Thickness(24,0,0,22)};
         var dot=Text("●",12,"Accent");dot.Margin=new Thickness(0,0,9,0);foot.Children.Add(dot);foot.Children.Add(localMode);DockPanel.SetDock(foot,Dock.Bottom);rail.Children.Add(foot);rail.Children.Add(nav);
-        var side=new Border{Child=rail,Padding=new Thickness(12,30,12,12),BorderThickness=new Thickness(0,1,1,0)};
+        var side=new Border{Child=rail,Padding=new Thickness(0,34,12,12),BorderThickness=new Thickness(0,1,1,0)};
         side.SetResourceReference(Border.BackgroundProperty,"Side");side.SetResourceReference(Border.BorderBrushProperty,"Line");Grid.SetRow(side,1);grid.Children.Add(side);
-        var right=new DockPanel{Margin=new Thickness(32,28,26,14)};Grid.SetColumn(right,1);Grid.SetRow(right,1);grid.Children.Add(right);
+        var right=new DockPanel{Margin=new Thickness(32,34,35,33)};Grid.SetColumn(right,1);Grid.SetRow(right,1);grid.Children.Add(right);
         status.Margin=new Thickness(0,6,0,0);DockPanel.SetDock(status,Dock.Bottom);right.Children.Add(status);
         var statusStyle=new Style(typeof(TextBlock));var empty=new Trigger{Property=TextBlock.TextProperty,Value=""};empty.Setters.Add(new Setter(VisibilityProperty,Visibility.Collapsed));statusStyle.Triggers.Add(empty);status.Style=statusStyle;
         DockPanel.SetDock(footer,Dock.Bottom);right.Children.Add(footer);
@@ -51,18 +58,24 @@ internal sealed partial class Shell
         string[] glyphs=["\uE921",max?"\uE923":"\uE922","\uE8BB"];
         string[] labels=[T("Свернуть","Minimize"), max?T("Восстановить окно","Restore window"):T("Развернуть","Maximize"),T("Закрыть","Close")];
         for(int i=0;i<3;i++){captions[i].Content=glyphs[i];captions[i].ToolTip=labels[i];AutomationProperties.SetName(captions[i],labels[i]);}
-        captionVersion.Text=VersionLabel;localMode.Text=T("Локальный режим","Local mode");
+        captionVersion.FontWeight=FontWeights.Normal;captionVersion.FontSize=11;captionVersion.Text=VersionLabel;localMode.Text=T("Локальный режим","Local mode");
     }
-    private Button NavItem(int index,string title,string icon)
+    private FrameworkElement NavItem(int index,string title,string icon)
     {
         bool active=tab==index || (tab is 4 or 5) && index==1;
         var b=Button(title,()=>Navigate(index));
-        b.BorderBrush=Brushes.Transparent;b.Margin=new Thickness(0,3,0,3);b.Height=44;
+        b.BorderBrush=Brushes.Transparent;b.BorderThickness=new Thickness(0);b.Margin=new Thickness(12,4,0,4);b.Height=42;b.Padding=new Thickness(11,0,0,0);
         b.SetResourceReference(Control.BackgroundProperty,active?"Selected":"Side");b.HorizontalContentAlignment=HorizontalAlignment.Left;
         var body=new StackPanel{Orientation=Orientation.Horizontal};
         var path=new System.Windows.Shapes.Path{Data=(Geometry)FindResource("Icon"+icon),Width=20,Height=20,StrokeThickness=1.33,StrokeLineJoin=PenLineJoin.Round,StrokeStartLineCap=PenLineCap.Round,StrokeEndLineCap=PenLineCap.Round,VerticalAlignment=VerticalAlignment.Center};
         path.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty,active?"Accent":"Quiet");body.Children.Add(path);
         var text=Text(title,14,active?"Accent":"Quiet");text.Margin=new Thickness(10,0,0,0);text.FontWeight=active?FontWeights.SemiBold:FontWeights.Medium;body.Children.Add(text);
-        b.Content=body;AutomationProperties.SetName(b,title);return b;
+        b.Content=body;AutomationProperties.SetName(b,title);
+        var row=new Grid();row.Children.Add(b);
+        if(active){
+            var mark=new Border{Width=3,Height=22,CornerRadius=new CornerRadius(1),HorizontalAlignment=HorizontalAlignment.Left,VerticalAlignment=VerticalAlignment.Center,IsHitTestVisible=false};
+            mark.SetResourceReference(Border.BackgroundProperty,"Accent");row.Children.Add(mark);
+        }
+        return row;
     }
 }
