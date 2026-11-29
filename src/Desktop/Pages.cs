@@ -81,6 +81,7 @@ internal sealed partial class Shell
         tools.Children.Add(Button(T("Экспорт оформления","Export appearance"),()=>AppearanceFile(true)));
         tools.Children.Add(Button(T("Импорт оформления","Import appearance"),()=>AppearanceFile(false)));
         tools.Children.Add(Button(T("Общая настройка Codex для репозитория","Shared Codex repository setting"),SharedConfig));
+        tools.Children.Add(Button(T("Выйти из менеджера","Quit manager"),Quit));
     }
     private void ApplySettings(Catalog next)
     {

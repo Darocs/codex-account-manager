@@ -99,6 +99,7 @@ public sealed class WindowsDesktop : IDesktop
     }
     public async Task OpenAsync()
     {
+        EnsurePrivateHome();
         var package = Find() ?? throw new InvalidOperationException("MISSING_CODEX");
         var activator = (IActivationManager)new ActivationManager();
         try { Marshal.ThrowExceptionForHR(activator.ActivateApplication(package.AppId, null, 0, out _)); }
@@ -112,6 +113,7 @@ public sealed class WindowsDesktop : IDesktop
     }
     public async Task RestartAsync()
     {
+        EnsurePrivateHome();
         var package = Find() ?? throw new InvalidOperationException("MISSING_CODEX");
         var processes = Running(package);
         try
@@ -122,6 +124,21 @@ public sealed class WindowsDesktop : IDesktop
         }
         finally { foreach (var p in processes) p.Dispose(); }
         await OpenAsync();
+    }
+    private static void EnsurePrivateHome()
+    {
+        string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        foreach (string key in new[] { "CODEX_HOME", "CODEX_ELECTRON_USER_DATA_PATH" })
+        {
+            string? configured = Environment.GetEnvironmentVariable(key);
+            if (string.IsNullOrWhiteSpace(configured)) continue;
+            if (!Path.IsPathFullyQualified(configured)) throw new InvalidOperationException("SHARED_HOME");
+            string path = Path.GetFullPath(configured);
+            if (!path.StartsWith(Path.TrimEndingDirectorySeparator(home) + Path.DirectorySeparatorChar,
+                StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("SHARED_HOME");
+            for (DirectoryInfo? dir = new(path); dir != null && !string.Equals(dir.FullName,home,StringComparison.OrdinalIgnoreCase); dir = dir.Parent)
+                if (dir.Exists && dir.Attributes.HasFlag(FileAttributes.ReparsePoint)) throw new InvalidOperationException("SHARED_HOME");
+        }
     }
 
     public void RequestUserSelection()

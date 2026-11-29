@@ -125,10 +125,11 @@ internal sealed partial class Shell : Window, IDisposable
         menu.Items.Add(new Forms.ToolStripSeparator());
         Item(T("Добавить аккаунт","Add account"),()=>{Reveal();Edit(null);});Item(T("Открыть Codex","Open Codex"),()=>Run(desktop.OpenAsync));
         Item(T("Перезапустить Codex","Restart Codex"),Restart);Item(T("Настройки","Settings"),()=>{Reveal();Navigate(1);});
-        Item(T("Выход","Exit"),()=>{quitting=true;Application.Current.Shutdown();});
+        Item(T("Выход","Exit"),Quit);
         var old=tray.ContextMenuStrip;tray.ContextMenuStrip=menu;
         if(old!=null)Dispatcher.BeginInvoke(old.Dispose,DispatcherPriority.ContextIdle);
     }
+    private void Quit(){quitting=true;Application.Current.Shutdown();}
     private async void Run(Func<Task> operation)
     {
         if(busy)return;busy=true;
@@ -142,6 +143,7 @@ internal sealed partial class Shell : Window, IDisposable
             "CLOSE_PENDING"=>T("Codex остаётся открыт. Завершите работу в самом Codex.","Codex is still running. Quit from Codex when ready."),
             "HOTKEY_BUSY"=>T("Сочетание клавиш уже занято.","The hotkey is already in use."),
             "USER_UNAVAILABLE"=>T("Пользователь Windows недоступен.","Windows user is unavailable."),
+            "SHARED_HOME"=>T("Каталог Codex перенаправлен за пределы личного профиля или через ссылку. Проверьте настройки пользователя Windows.","Codex storage points outside the user profile or through a link. Check the Windows user's settings."),
             "SWITCH_UNAVAILABLE"=>T("Windows отклонила запрос смены пользователя.","Windows declined the switch request."),
             "LAUNCH_UNVERIFIED"=>T("Запуск Codex не подтверждён.","Codex launch could not be verified."),
             _=>T("Не удалось выполнить операцию. Проверьте доступ и выбранные параметры.","Operation failed. Check access and settings.")};
