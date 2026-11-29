@@ -1,0 +1,12 @@
+**/bin/
+**/obj/
+artifacts/
+.vs/
+*.user
+*.pfx
+*.log
+*.sqlite*
+auth.json
+*.bak
+settings.json
+publish/
