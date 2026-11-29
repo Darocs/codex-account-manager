@@ -19,13 +19,27 @@ public sealed class WindowsDesktop : IDesktop
         string account = name.Trim();
         if (account.StartsWith(@".\")) account = Environment.MachineName + account[1..];
         if (!account.Contains('\\')) account = Environment.MachineName + @"\" + account;
-        return ((SecurityIdentifier)new NTAccount(account).Translate(typeof(SecurityIdentifier))).Value;
+        var sid=(SecurityIdentifier)new NTAccount(account).Translate(typeof(SecurityIdentifier));
+        if (!IsUser(sid)) throw new IdentityNotMappedException();
+        return sid.Value;
     }
     public bool ExistsUser(string sid)
     {
-        try { return new SecurityIdentifier(sid).Translate(typeof(NTAccount)) is NTAccount; }
-        catch (IdentityNotMappedException) { return false; }
+        return IsUser(new SecurityIdentifier(sid));
     }
+    private static bool IsUser(SecurityIdentifier sid)
+    {
+        var data=new byte[sid.BinaryLength];
+        sid.GetBinaryForm(data,0);
+        uint nameSize=0, domainSize=0;
+        LookupAccountSid(null,data,null,ref nameSize,null,ref domainSize,out _);
+        if (nameSize==0) return false;
+        return LookupAccountSid(null,data,new StringBuilder((int)nameSize),ref nameSize,
+            new StringBuilder((int)domainSize),ref domainSize,out int kind) && kind==1;
+    }
+    [DllImport("advapi32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
+    private static extern bool LookupAccountSid(string? system,byte[] sid,StringBuilder? name,
+        ref uint nameSize,StringBuilder? domain,ref uint domainSize,out int kind);
     public static DesktopPackage? Find()
     {
         uint count = 0, chars = 0;

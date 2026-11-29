@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType><UseWPF>true</UseWPF><UseWindowsForms>true</UseWindowsForms>
+    <TargetFramework>net10.0-windows</TargetFramework><ImplicitUsings>disable</ImplicitUsings>
+    <AssemblyName>CodexAccountManager</AssemblyName><Product>Codex Account Manager</Product>
+    <ApplicationIcon>../../assets/manager.ico</ApplicationIcon><StartupObject>AccountManager.Desktop.Entry</StartupObject>
+    <DebugType>embedded</DebugType>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Windows/Windows.csproj"/>
+    <Resource Include="../../assets/manager.ico" Link="manager.ico"/>
+  </ItemGroup>
+</Project>
