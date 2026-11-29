@@ -28,7 +28,7 @@ public sealed record Catalog(int Schema, List<Profile> Profiles, Preferences Pre
                 p.Name.Length > 64 || p.Name.Any(char.IsControl) || p.Avatar is null || p.Avatar.Length is < 1 or > 8 ||
                 p.Avatar.Any(char.IsControl) || p.Color is null || !Regex.IsMatch(p.Color, "^#[0-9a-fA-F]{6}$")) ||
             Profiles.Select(p => p.Sid).Distinct().Count() != Profiles.Count ||
-            Preferences.Hotkey is not ("Off" or "Ctrl+Alt+A" or "Ctrl+Alt+M"))
+            (Preferences.Hotkey != "Off" && !ManagerHotkey.TryParse(Preferences.Hotkey, out _)))
             throw new InvalidDataException("Invalid catalog");
         ValidateAppearance(Preferences.Appearance);
     }

@@ -141,7 +141,7 @@ public sealed class WindowsDesktop : IDesktop
         finally { foreach (var p in processes) p.Dispose(); }
         await OpenAsync();
     }
-    private static void EnsurePrivateHome()
+    public static void EnsurePrivateHome()
     {
         string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         foreach (string key in new[] { "CODEX_HOME", "CODEX_ELECTRON_USER_DATA_PATH" })

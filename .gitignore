@@ -12,3 +12,4 @@ settings.json
 publish/
 *.camhistory
 *.camhistory.lock
+*.camtransfer

@@ -25,8 +25,10 @@ public sealed class SharedHistory : IDisposable
     }
 
     public static SharedHistory Open(string file, ReadOnlySpan<char> phrase, bool create)
+        => Open(file,phrase,create,".camhistory");
+    internal static SharedHistory Open(string file,ReadOnlySpan<char> phrase,bool create,string extension)
     {
-        if (!file.EndsWith(".camhistory",StringComparison.OrdinalIgnoreCase) || !Path.IsPathFullyQualified(file))
+        if (!file.EndsWith(extension,StringComparison.OrdinalIgnoreCase) || !Path.IsPathFullyQualified(file))
             throw new InvalidDataException("HISTORY_PATH");
         var root=Path.GetPathRoot(file)!;
         if (OperatingSystem.IsWindows() && (root.StartsWith(@"\\") || new DriveInfo(root).DriveType is not (DriveType.Fixed or DriveType.Removable)))
@@ -82,6 +84,21 @@ public sealed class SharedHistory : IDisposable
         Write(entries,false);
     }
 
+    internal void SetBundle(List<HistoryEntry> entries)=>Write(entries,false);
+
+    public int Merge(IEnumerable<HistoryEntry> incoming)
+    {
+        using var lease=new FileStream(Location+".lock",FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None,1,FileOptions.DeleteOnClose);
+        var entries=Read();var known=entries.ToDictionary(e=>e.Id);int added=0;
+        foreach(var e in incoming)
+        {
+            if(e.Id==Guid.Empty || string.IsNullOrWhiteSpace(e.Title) || e.Title.Length>120 || string.IsNullOrWhiteSpace(e.Body) || e.Body.Length>MaxText)throw new InvalidDataException("HISTORY_ENTRY");
+            if(known.TryGetValue(e.Id,out var prior)){if(prior!=e)throw new InvalidDataException("HISTORY_CHANGED");continue;}
+            known.Add(e.Id,e);entries.Add(e);added++;
+        }
+        if(added>0)Write(entries,false);
+        return added;
+    }
     private void Write(List<HistoryEntry> entries,bool create)
     {
         ObjectDisposedException.ThrowIf(key is null,this);
