@@ -1,6 +1,7 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Automation;
 using System.Windows.Automation.Peers;
 using System.Windows.Automation.Provider;
 using System.Windows.Media;
@@ -11,7 +12,7 @@ using AccountManager.Windows;
 
 internal static class Program
 {
-    [STAThread] static int Main()
+    [STAThread] static int Main(string[] args)
     {
         string root=Path.Combine(Path.GetTempPath(),"cam-ui-"+Guid.NewGuid().ToString("N"));
         var app=new Application { ShutdownMode=ShutdownMode.OnExplicitShutdown };
@@ -44,7 +45,14 @@ internal static class Program
             Check(Nodes<TextBlock>(shell).Any(x=>x.Text=="Личная история") && store.Read().Preferences.HistoryPath==null,"shared history opt-in is disabled on first use");
             var archivePath=Path.Combine(root,"team.camhistory");
             const string phrase="UI acceptance test phrase";
-            using(var source=SharedHistory.Open(archivePath,phrase,true))source.Add("Shared chat","Review the project decisions");
+            const string sample="CAM RC3 • Привет & a+b=100% #? 🚀\nВторая строка";
+            string longSample="CAM RC3 long\n"+string.Concat(Enumerable.Repeat("Код & 12% + 🚀. ",3500))+"\nEnd of draft";
+            using(var source=SharedHistory.Open(archivePath,phrase,true))
+            {
+                source.Add("Long entry",longSample);
+                source.Add("Selected entry",sample);
+                source.Add("Shared chat","Review the project decisions");
+            }
             var vm=(ShellViewModel)shell.DataContext;
             vm.Apply(vm.State with {Preferences=vm.State.Preferences with {HistoryPath=archivePath}});
             Pump();
@@ -54,6 +62,27 @@ internal static class Program
             while(!Nodes<TextBox>(shell).Any(b=>b.IsReadOnly && b.Text=="Review the project decisions") && DateTime.UtcNow<until)
             {Pump();Thread.Sleep(30);}
             Check(Nodes<TextBox>(shell).Any(b=>b.IsReadOnly && b.Text=="Review the project decisions"),"unlock and display shared transcript in WPF");
+            Nodes<ComboBox>(shell).Single().SelectedIndex=1;
+            Pump();
+            Check(Nodes<Button>(shell).Single(b=>Equals(b.Content,"Продолжить в Codex")).IsEnabled &&
+                Nodes<TextBox>(shell).Any(b=>b.IsReadOnly && b.Text.ReplaceLineEndings("\n")==sample),"continue action available for selected archive entry");
+            var previousHome=Environment.GetEnvironmentVariable("CODEX_HOME");
+            try
+            {
+                Environment.SetEnvironmentVariable("CODEX_HOME","invalid-relative-path");
+                Click(shell,"Продолжить в Codex");
+                Check(Nodes<TextBlock>(shell).Any(t=>t.Text.StartsWith("Каталог Codex перенаправлен")),
+                    "blocked draft launch shows specific inline status");
+            }
+            finally { Environment.SetEnvironmentVariable("CODEX_HOME",previousHome); }
+            if(args.Contains("--live-draft"))
+            {
+                Click(shell,"Продолжить в Codex");
+                CheckDraft(shell,sample);
+                Nodes<ComboBox>(shell).Single().SelectedIndex=2;
+                Click(shell,"Продолжить в Codex");
+                CheckDraft(shell,longSample);
+            }
             Click(shell,"Оставить личную историю");
             Check(store.Read().Preferences.HistoryPath==null && File.Exists(archivePath),"private mode detaches archive and preserves shared history");
             Click(shell,"Профили");shell.Close();Pump();Check(!shell.IsVisible,"close to tray");
@@ -63,6 +92,53 @@ internal static class Program
         finally{app.Shutdown();if(Directory.Exists(root))Directory.Delete(root,true);}
     }
     static void Check(bool ok,string name){if(!ok)throw new Exception(name);Console.WriteLine("PASS "+name);}
+    static void CheckDraft(Window shell,string sample)
+    {
+        var until=DateTime.UtcNow.AddSeconds(65);
+        bool success=false;
+        while(DateTime.UtcNow<until)
+        {
+            Pump();
+            var labels=Nodes<TextBlock>(shell).Select(t=>t.Text).ToArray();
+            success=labels.Contains("Черновик открыт в Codex.");
+            if(success)break;
+            if(labels.Any(s=>s.StartsWith("Поле нового чата") || s.StartsWith("Проверьте черновик") ||
+                s.StartsWith("Не удалось открыть черновик")))throw new Exception("Transfer failed: "+labels.First(s=>s.StartsWith("Поле нового чата") || s.StartsWith("Проверьте черновик") || s.StartsWith("Не удалось открыть черновик")));
+            Thread.Sleep(150);
+        }
+        Check(success,"manager confirmed transfer without a warning");
+        var pkg=WindowsDesktop.Find()??throw new Exception("Desktop is required");
+        var limit=DateTime.UtcNow.AddSeconds(35);
+        while(DateTime.UtcNow<limit)
+        {
+            Pump();
+            foreach(var process in WindowsDesktop.Running(pkg))
+            using(process)
+            {
+                if(process.MainWindowHandle==IntPtr.Zero)continue;
+                var window=AutomationElement.FromHandle(process.MainWindowHandle);
+                var edits=window.FindAll(TreeScope.Descendants,new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Edit));
+                foreach(AutomationElement edit in edits)
+                {
+                    if(edit.TryGetCurrentPattern(ValuePattern.Pattern,out var pattern) &&
+                        pattern is ValuePattern value && !value.Current.IsReadOnly &&
+                        value.Current.Value.ReplaceLineEndings("\n")==sample)
+                    {
+                        Thread.Sleep(350);
+                        if(value.Current.Value.ReplaceLineEndings("\n")!=sample)continue;
+                        // Clear only this test's exact synthetic draft; never invoke Send.
+                        value.SetValue("");
+                        // An empty Chromium composer can expose its placeholder as its value.
+                        Check(SpinWait.SpinUntil(()=>!value.Current.Value.Contains("CAM RC3",StringComparison.Ordinal),
+                            TimeSpan.FromSeconds(4)),"synthetic composer content verified and cleared");
+                        return;
+                    }
+                }
+            }
+            Thread.Sleep(300);
+        }
+        throw new Exception("Expected text was not observed in the Desktop composer");
+    }
     static void Pump()=>Application.Current.Dispatcher.Invoke(()=>{},DispatcherPriority.SystemIdle);
     static void Click(Window view,string title,bool pump=true)
     {

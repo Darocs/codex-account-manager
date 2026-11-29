@@ -137,11 +137,14 @@ internal sealed partial class Shell : Window, IDisposable
         if(busy)return;busy=true;
         try{await operation();}catch(Exception ex){Error(ex.Message);}finally{busy=false;}
     }
-    private void Error(string raw)
+    private void Error(string raw, bool showDialog=true)
     {
         string message=raw switch{
             "DUPLICATE"=>T("Этот пользователь Windows уже добавлен.","This Windows user already exists."),
             "MISSING_CODEX"=>T("Установите Codex из Microsoft Store в этом сеансе.","Install Codex from Microsoft Store in this session."),
+            "DRAFT_UNVERIFIED"=>T("Проверьте черновик в Codex. Менеджер не смог подтвердить перенос полного текста.","Check the draft in Codex. Transfer of the full text could not be verified."),
+            "DRAFT_EDITOR_MISSING"=>T("Поле нового чата Codex не найдено. Откройте Desktop и повторите перенос.","The new Codex composer could not be found. Open Desktop and try again."),
+            "DRAFT_OPEN_FAILED"=>T("Не удалось открыть черновик Codex. Проверьте, открывается ли приложение из меню «Пуск».","Could not open the Codex draft. Check that Codex opens from the Start menu."),
             "CLOSE_PENDING"=>T("Codex остаётся открыт. Завершите работу в самом Codex.","Codex is still running. Quit from Codex when ready."),
             "HOTKEY_BUSY"=>T("Сочетание клавиш уже занято.","The hotkey is already in use."),
             "USER_UNAVAILABLE"=>T("Пользователь Windows недоступен.","Windows user is unavailable."),
@@ -150,10 +153,12 @@ internal sealed partial class Shell : Window, IDisposable
             "LAUNCH_UNVERIFIED"=>T("Запуск Codex не подтверждён.","Codex launch could not be verified."),
             _=>T("Не удалось выполнить операцию. Проверьте доступ и выбранные параметры.","Operation failed. Check access and settings.")};
         if(Options.LogErrors){if(errors.Count==20)errors.Dequeue();errors.Enqueue(DateTime.UtcNow.ToString("u")+" "+message);}
-        status.Text=message;MessageBox.Show(message,Title,MessageBoxButton.OK,MessageBoxImage.Warning);
+        status.Text=message;
+        if(showDialog)MessageBox.Show(message,Title,MessageBoxButton.OK,MessageBoxImage.Warning);
     }
     public void Dispose()
     {
+        draftTransfer?.Cancel();
         archive?.Dispose();
         SystemEvents.SessionSwitch-=OnSession;SystemEvents.UserPreferenceChanged-=OnAppearance;integration.Dispose();
         tray.Visible=false;tray.ContextMenuStrip?.Dispose();tray.Icon?.Dispose();tray.Dispose();

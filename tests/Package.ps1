@@ -2,8 +2,9 @@
 param([switch]$InstallOnCleanAccount)
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-$exe = (Get-Item "$root/artifacts/*-win-x64.exe").FullName
-$msi = (Get-Item "$root/artifacts/*-win-x64.msi").FullName
+$version = ([xml](Get-Content -Raw (Join-Path $root 'Directory.Build.props'))).Project.PropertyGroup.Version
+$exe = (Get-Item -LiteralPath "$root/artifacts/CodexAccountManager-$version-win-x64.exe").FullName
+$msi = (Get-Item -LiteralPath "$root/artifacts/CodexAccountManager-$version-win-x64.msi").FullName
 $stage = Join-Path ([IO.Path]::GetTempPath()) ("cam-msi-" + [guid]::NewGuid())
 function Invoke-Msi([string[]]$arguments) {
     $p = Start-Process msiexec.exe -ArgumentList $arguments -WindowStyle Hidden -PassThru -Wait

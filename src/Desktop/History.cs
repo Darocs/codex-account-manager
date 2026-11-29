@@ -7,9 +7,11 @@ internal sealed partial class Shell
 {
     private SharedHistory? archive;
     private int archiveGeneration;
+    private CancellationTokenSource? draftTransfer;
 
     private void LockArchive()
     {
+        draftTransfer?.Cancel();
         archiveGeneration++;
         archive?.Dispose();
         archive=null;
@@ -86,6 +88,25 @@ internal sealed partial class Shell
             choose.SelectionChanged+=(_,_)=>preview.Text=((HistoryEntry)((ComboBoxItem)choose.SelectedItem).Tag).Body;
             choose.SelectedIndex=0;content.Children.Add(choose);content.Children.Add(preview);
             var actions=new WrapPanel();content.Children.Add(actions);
+            actions.Children.Add(Button(T("Продолжить в Codex","Continue in Codex"),()=>Run(async()=>{
+                if(!ReferenceEquals(active,archive) || choose.SelectedItem is not ComboBoxItem { Tag: HistoryEntry selected })return;
+                using var transfer=new CancellationTokenSource();
+                draftTransfer=transfer;
+                status.Text=T("Открываю черновик в Codex…","Opening a Codex draft…");
+                try
+                {
+                    await desktop.OpenDraftAsync(selected.Body,transfer.Token);
+                    status.Text=T("Черновик открыт в Codex.","Draft opened in Codex.");
+                }
+                catch(OperationCanceledException) when(transfer.IsCancellationRequested) { }
+                catch(Exception ex)
+                {
+                    var code=ex.Message is "DRAFT_EDITOR_MISSING" or "DRAFT_UNVERIFIED" or "MISSING_CODEX" or "SHARED_HOME" or "LAUNCH_UNVERIFIED"
+                        ? ex.Message : "DRAFT_OPEN_FAILED";
+                    Error(code, false);
+                }
+                finally { draftTransfer=null; }
+            }),true));
             actions.Children.Add(Button(T("Скопировать контекст","Copy context"),()=>Run(()=>{
                 var data=new DataObject();
                 data.SetData(DataFormats.UnicodeText,preview.Text);

@@ -5,6 +5,7 @@ $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $outDir = Join-Path $root 'artifacts'
 $buildDir = Join-Path $outDir 'build'
 $version = ([xml](Get-Content -Raw (Join-Path $root 'Directory.Build.props'))).Project.PropertyGroup.Version
+$msiVersion = $version.Split('-')[0]
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
 function Invoke-Checked([string]$tool,[string[]]$arguments) {
     & $tool @arguments
@@ -27,7 +28,7 @@ try {
     $msi = Join-Path $outDir "CodexAccountManager-$version-win-x64.msi"
     Copy-Item -LiteralPath (Join-Path $buildDir 'publish/CodexAccountManager.exe') -Destination $exe -Force
     $obj = Join-Path $buildDir 'Product.wixobj'
-    Invoke-Checked (Join-Path $WixBin 'candle.exe') @('-nologo',"-dExecutable=$exe","-dVersion=$version","-dIcon=$root/assets/manager.ico",'-out',$obj,'installer/Product.wxs')
+    Invoke-Checked (Join-Path $WixBin 'candle.exe') @('-nologo',"-dExecutable=$exe","-dVersion=$msiVersion","-dIcon=$root/assets/manager.ico",'-out',$obj,'installer/Product.wxs')
     Invoke-Checked (Join-Path $WixBin 'light.exe') @('-nologo','-sval','-spdb','-out',$msi,$obj)
     @($exe,$msi) | ForEach-Object { (Get-FileHash $_).Hash.ToLowerInvariant() + '  ' + [IO.Path]::GetFileName($_) } | Set-Content -Encoding ascii (Join-Path $outDir 'SHA256SUMS.txt')
 } finally { Pop-Location }

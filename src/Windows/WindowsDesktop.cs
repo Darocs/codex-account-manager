@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
 using System.Text;
@@ -97,12 +98,27 @@ public sealed class WindowsDesktop : IDesktop
         foreach (var process in processes) process.Dispose();
         return processes.Count;
     }
-    public async Task OpenAsync()
+    public Task OpenAsync() => ActivateAsync(GetLaunchPackage(), null);
+
+    public async Task OpenDraftAsync(string text, CancellationToken cancellation)
+    {
+        var package = GetLaunchPackage();
+        // Keep archive content out of process arguments and URI handlers.
+        string marker = "CAM-" + Guid.NewGuid().ToString("N");
+        await ActivateAsync(package, "--single-argument codex://threads/new?prompt=" + marker);
+        await Task.Run(() => DraftEditor.Fill(package, marker, text, cancellation), cancellation);
+    }
+
+    private static DesktopPackage GetLaunchPackage()
     {
         EnsurePrivateHome();
-        var package = Find() ?? throw new InvalidOperationException("MISSING_CODEX");
+        return Find() ?? throw new InvalidOperationException("MISSING_CODEX");
+    }
+
+    private static async Task ActivateAsync(DesktopPackage package, string? arguments)
+    {
         var activator = (IActivationManager)new ActivationManager();
-        try { Marshal.ThrowExceptionForHR(activator.ActivateApplication(package.AppId, null, 0, out _)); }
+        try { Marshal.ThrowExceptionForHR(activator.ActivateApplication(package.AppId, arguments, 0, out _)); }
         finally { Marshal.FinalReleaseComObject(activator); }
         for (int attempt = 0; attempt < 30; attempt++)
         {
