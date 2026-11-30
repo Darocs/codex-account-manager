@@ -9,16 +9,17 @@ namespace AccountManager.Windows;
 public sealed record LocalChat(string Id,string Title);
 public sealed record ChatPage(List<LocalChat> Chats,string? Next);
 
-public sealed class CodexChatReader : IDisposable
+public sealed partial class CodexChatReader : IDisposable
 {
     private readonly Process server;
     private int sequence;
     private static readonly UTF8Encoding Utf8=new(false);
 
-    public CodexChatReader(Guid? account)
+    public CodexChatReader(Guid? account):this(WindowsDesktop.AccountHome(account),account.HasValue) { }
+
+    internal CodexChatReader(string home,bool isolated)
     {
         var package=WindowsDesktop.Find()??throw new InvalidOperationException("MISSING_CODEX");
-        string home=WindowsDesktop.AccountHome(account);
         if(!Directory.Exists(home))throw new InvalidOperationException("CHAT_HOME");
         var start=new ProcessStartInfo(Path.Combine(Path.GetDirectoryName(package.Exe)!,"resources","codex.exe")){
             UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=home,
@@ -26,6 +27,8 @@ public sealed class CodexChatReader : IDisposable
             StandardInputEncoding=Utf8,StandardOutputEncoding=Utf8 };
         start.ArgumentList.Add("app-server");
         start.Environment["CODEX_HOME"]=home;
+        if(isolated)
+            foreach(var key in new[]{"OPENAI_API_KEY","CODEX_API_KEY","CODEX_ACCESS_TOKEN","CHATGPT_ACCESS_TOKEN"})start.Environment.Remove(key);
         server=Process.Start(start)??throw new IOException();
         server.BeginErrorReadLine();
     }
@@ -111,7 +114,7 @@ public sealed class CodexChatReader : IDisposable
 
     public void Dispose()
     {
-        try{server.StandardInput.Close();if(!server.HasExited && !server.WaitForExit(500))server.Kill(true);}
+        try{server.StandardInput.Close();if(!server.HasExited && !server.WaitForExit(500)){server.Kill(true);server.WaitForExit(3000);}}
         catch(InvalidOperationException){ }
         finally{server.Dispose();}
     }

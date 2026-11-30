@@ -40,13 +40,13 @@ public sealed partial class WindowsDesktop
         if (IsIconic(window)) ShowWindowAsync(window,9);
         SetForegroundWindow(window);
         if(await ForegroundReached(pid,token))return;
-        await AccountWindowAsync(package,id,null,token,activateExisting:true);
-        if(!await ForegroundReached(pid,token))throw new InvalidOperationException("PROFILE_IN_BACKGROUND");
+        pid=await AccountWindowAsync(package,id,null,token,activateExisting:true);
+        if(!await ForegroundReached(pid,token,48))throw new InvalidOperationException("PROFILE_IN_BACKGROUND");
     }
 
-    private static async Task<bool> ForegroundReached(int pid,CancellationToken token)
+    private static async Task<bool> ForegroundReached(int pid,CancellationToken token,int attempts=12)
     {
-        for(int attempt=0;attempt<12;attempt++){
+        for(int attempt=0;attempt<attempts;attempt++){
             GetWindowThreadProcessId(GetForegroundWindow(),out int active);
             if(active==pid)return true;
             await Task.Delay(125,token);
@@ -144,6 +144,76 @@ public sealed partial class WindowsDesktop
             return directory==null;
         }
         finally { LocalFree(argv); }
+    }
+
+    public static int ForegroundPid(){
+        GetWindowThreadProcessId(GetForegroundWindow(),out int pid);return pid;
+    }
+
+    public static AccountManager.Core.Profile? ForegroundProfile(int pid,AccountManager.Core.Profile[] local)
+    {
+        if(pid<=0 || local.Length==0)return null;
+        try{
+            using var process=Process.GetProcessById(pid);
+            using var manager=Process.GetCurrentProcess();
+            if(process.SessionId!=manager.SessionId || process.MainWindowHandle==IntPtr.Zero)return null;
+            var pkg=Find();
+            if(pkg==null || !process.ProcessName.Equals(Path.GetFileNameWithoutExtension(pkg.Exe),StringComparison.OrdinalIgnoreCase) ||
+                !string.Equals(process.MainModule?.FileName,pkg.Exe,StringComparison.OrdinalIgnoreCase))return null;
+            return local.FirstOrDefault(p=>MatchesWindow(pid,p.CodexId is Guid id?Path.Combine(AccountRoot(id),"desktop"):null));
+        }catch(Exception ex) when(ex is ArgumentException or InvalidOperationException or Win32Exception or System.Management.ManagementException){return null;}
+    }
+
+    public static bool ProfileRunning(Guid? account)
+    {
+        var pkg=GetLaunchPackage();
+        string? folder=account.HasValue?Path.Combine(AccountRoot(account.Value),"desktop"):null;
+        var processes=Running(pkg);
+        try{
+            return processes.Any(p=>MatchesMainProcess(p.Id,folder));
+        }finally{foreach(var p in processes)p.Dispose();}
+    }
+    public static async Task<bool> FinishBackgroundExit(Guid? account)
+    {
+        var pkg=GetLaunchPackage();
+        string? folder=account.HasValue?Path.Combine(AccountRoot(account.Value),"desktop"):null;
+        return await Task.Run(()=>{
+            var processes=Running(pkg);
+            try{
+                foreach(var p in processes){
+                    if(!MatchesMainProcess(p.Id,folder))continue;
+                    p.Refresh();if(p.MainWindowHandle!=IntPtr.Zero)return false;
+                    if(!GracefulExit.Request(p) && !p.HasExited)return false;
+                }
+                return !ProfileRunning(account);
+            }finally{foreach(var p in processes)p.Dispose();}
+        });
+    }
+    private static bool MatchesMainProcess(int pid,string? directory)
+    {
+        try{
+            using var process=new System.Management.ManagementObject($"Win32_Process.Handle='{pid}'");
+            return process["CommandLine"] is string command && !command.Contains(" --type=",StringComparison.OrdinalIgnoreCase) && MatchesArguments(command,directory);
+        }catch(System.Management.ManagementException ex) when(ex.ErrorCode==System.Management.ManagementStatus.NotFound){return false;}
+    }
+
+    public static async Task<bool> CloseProfileWindow(Guid? id)
+    {
+        var package=GetLaunchPackage();
+        string? directory=id is Guid account?Path.Combine(AccountRoot(account),"desktop"):null;
+        var pid=await Task.Run(()=>FindWindow(package,directory));
+        if(pid==null)return true;
+        try
+        {
+            using var process=Process.GetProcessById(pid.Value);
+            if(!process.CloseMainWindow())return process.HasExited;
+            for(int i=0;i<12;i++){
+                await Task.Delay(125);process.Refresh();
+                if(process.HasExited || process.MainWindowHandle==IntPtr.Zero)return true;
+            }
+            return false;
+        }
+        catch(ArgumentException){return true;}
     }
 
     public async Task RestartAccountAsync(Guid? id)

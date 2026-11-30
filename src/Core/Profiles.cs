@@ -15,9 +15,16 @@ public sealed record Preferences
     public bool ConfirmSwitch { get; init; } = true;
     public bool WarnTasks { get; init; } = true;
     public string Hotkey { get; init; } = "Off";
+    public string SwitchHotkey { get; init; } = "Off";
     public bool LogErrors { get; init; } = true;
     public Guid? SelectedCodexId { get; init; }
+    public bool ClosePreviousCodex { get; init; } = true;
+    public SharedPair? NativeHistory { get; init; }
     public string? HistoryPath { get; init; }
+}
+public sealed record SharedPair(Guid? First, Guid? Second,string? FirstLogin=null,string? SecondLogin=null)
+{
+    public bool Includes(Guid? id) => id == First || id == Second;
 }
 public sealed record Catalog(int Schema, List<Profile> Profiles, Preferences Preferences)
 {
@@ -33,6 +40,12 @@ public sealed record Catalog(int Schema, List<Profile> Profiles, Preferences Pre
             (Preferences.SelectedCodexId is Guid selected && !Profiles.Any(p => p.CodexId == selected)) ||
             (Preferences.Hotkey != "Off" && !ManagerHotkey.TryParse(Preferences.Hotkey, out _)))
             throw new InvalidDataException("Invalid catalog");
+        if(Preferences.NativeHistory is {} pair && (pair.First==pair.Second || pair.First==Guid.Empty || pair.Second==Guid.Empty))
+            throw new InvalidDataException("Invalid shared history pair");
+        if(Preferences.SwitchHotkey!="Off"){
+            if(!ManagerHotkey.TryParse(Preferences.SwitchHotkey,out var cycle))throw new InvalidDataException("HOTKEY_INVALID");
+            if(ManagerHotkey.TryParse(Preferences.Hotkey,out var show) && show==cycle)throw new InvalidOperationException("HOTKEY_DUPLICATE");
+        }
         ValidateAppearance(Preferences.Appearance);
     }
     public static bool ValidSid(string? sid) =>

@@ -12,9 +12,11 @@ internal sealed partial class Shell
         status.Text=T("Открываю черновик в Codex…","Opening a Codex draft…");
         try
         {
+            var previous=vm.Current;
+            string sync=target==null?"":await SyncBeforeSwitch(target);
             await desktop.OpenDraftAsync(entry.Body,transfer.Token,target?.CodexId);
-            if(target!=null)vm.Select(target);
-            status.Text=T("Черновик открыт в Codex.","Draft opened in Codex.");
+            string profile=target==null?"":" "+await SelectOpened(target,previous);
+            status.Text=T("Черновик открыт в Codex.","Draft opened in Codex.")+profile+sync;
         }
         catch(OperationCanceledException) when(transfer.IsCancellationRequested) { }
         catch(Exception ex)

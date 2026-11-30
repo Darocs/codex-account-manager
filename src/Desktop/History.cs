@@ -22,6 +22,7 @@ internal sealed partial class Shell
 
     private void History()
     {
+        HistoryPair();
         var content=new StackPanel();
         var container=Card(content);page.Children.Add(container);
         if(archive==null)

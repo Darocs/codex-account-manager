@@ -37,8 +37,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $previous = Join-Path $env:RUNNER_TEMP 'previous-manager.msi'
-          gh release download v0.1.0-rc.5 --repo $env:GITHUB_REPOSITORY --pattern '*.msi' --output $previous
-          if ($LASTEXITCODE) { throw 'Unable to obtain RC 5' }
+          gh release download v0.1.0-rc.6 --repo $env:GITHUB_REPOSITORY --pattern '*.msi' --output $previous
+          if ($LASTEXITCODE) { throw 'Unable to obtain RC 6' }
           ./tests/Upgrade.ps1 -PreviousMsi $previous -NewMsi (Get-Item artifacts/*.msi).FullName -ExpectedExe (Get-Item artifacts/*.exe).FullName
       - uses: actions/upload-artifact@v4
         with:

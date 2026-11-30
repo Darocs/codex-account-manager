@@ -77,7 +77,7 @@ internal static partial class Program
             scroll.ScrollToBottom();Pump();Check(scroll.VerticalOffset>0,"settings panel scrolls to the last row");
             Shot(shell,theme+"-settings-scroll");scroll.ScrollToTop();shell.Height=720;Pump();
             Click(shell,"Другие настройки");Shot(shell,theme+"-advanced");
-            var selector=Nodes<ComboBox>(shell).Single();selector.IsDropDownOpen=true;Pump();Shot(shell,theme+"-shortcuts");selector.IsDropDownOpen=false;selector.SelectedIndex=3;Shot(shell,theme+"-custom");
+            var selector=Nodes<ComboBox>(shell).First();selector.IsDropDownOpen=true;Pump();Shot(shell,theme+"-shortcuts");selector.IsDropDownOpen=false;selector.SelectedIndex=3;Shot(shell,theme+"-custom");
             Click(shell,"Назад к настройкам");Click(shell,"Перенос между устройствами");Shot(shell,theme+"-transfer");
             var choices=new List<ExportChoice>{new("chat","План проекта",()=>new("chat","План проекта")),new("skill","Проверка документа",()=>new("skill","Проверка документа")),new("mcp","Документация",()=>new("mcp","Документация")),new("plugin","Каталог команды",()=>new("plugin","Каталог команды"))};
             foreach(bool import in new[]{false,true}){

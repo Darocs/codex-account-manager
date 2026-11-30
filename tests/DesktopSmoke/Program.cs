@@ -12,6 +12,8 @@ using AccountManager.Windows;
 
 internal static partial class Program
 {
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern IntPtr SendMessageW(IntPtr window,int message,IntPtr wparam,IntPtr lparam);
     [STAThread] static int Main(string[] args)
     {
         if(args.Contains("--github-feed")){TransferChecks.GitHubRelease().GetAwaiter().GetResult();return 0;}
@@ -38,16 +40,27 @@ internal static partial class Program
             Task.Run(()=>TransferChecks.Run(root,args.Contains("--live-transfer"))).GetAwaiter().GetResult();
             using var shell=new Shell(store,Catalog.Empty,new WindowsDesktop());
             app.MainWindow=shell;shell.Start(false); Pump();
+            bool systemDark=Equals(Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize","AppsUseLightTheme",1),0);
+            var face=(SolidColorBrush)Application.Current.Resources["Paper"];
+            Check(Catalog.Empty.Preferences.Appearance.Theme=="System" && face.Color==((SolidColorBrush)new BrushConverter().ConvertFromString(systemDark?"#0A1117":"#F3F7F6")!).Color,"fresh catalog uses current Windows application theme");
             using(var rivalWindow=new System.Windows.Interop.HwndSource(new System.Windows.Interop.HwndSourceParameters("CAM hotkey acceptance")))
             using(var rival=new Integration(rivalWindow,()=>{})){
                 rival.SetHotkey("Ctrl+Alt+Shift+F23");
                 using var ownerWindow=new System.Windows.Interop.HwndSource(new System.Windows.Interop.HwndSourceParameters("CAM conflict acceptance"));
-                using var owner=new Integration(ownerWindow,()=>{});
+                int opened=0,cycled=0;using var owner=new Integration(ownerWindow,()=>opened++,()=>cycled++);owner.Initialize();
                 owner.SetHotkey("Ctrl+Alt+Shift+F22");
                 try{owner.SetHotkey("Ctrl+Alt+Shift+F23");throw new Exception("Hotkey conflict not detected");}
                 catch(InvalidOperationException e) when(e.Message=="HOTKEY_BUSY"){}
                 try{rival.SetHotkey("Ctrl+Alt+Shift+F22");throw new Exception("Original hotkey lost");}
                 catch(InvalidOperationException e) when(e.Message=="HOTKEY_BUSY"){Check(true,"custom Windows hotkey registration and conflict preserve original binding");}
+                owner.SetHotkey("Ctrl+Alt+Shift+F22","Ctrl+Alt+Shift+F21");
+                SendMessageW(ownerWindow.Handle,0x312,0x4341,0);SendMessageW(ownerWindow.Handle,0x312,0x4342,0);
+                Check(opened==1 && cycled==1,"independent global messages open CAM or switch profiles");
+                owner.SetHotkey("Ctrl+Alt+Shift+F21","Ctrl+Alt+Shift+F22");
+                SendMessageW(ownerWindow.Handle,0x312,0x4341,0);
+                Check(opened==1 && cycled==2,"swap both bindings without losing their registration");
+                try{owner.SetHotkey("Ctrl+Alt+F22","Alt+Ctrl+F22");throw new Exception("Duplicate hotkey accepted");}
+                catch(InvalidOperationException e) when(e.Message=="HOTKEY_DUPLICATE"){}
             }
             Click(shell,"Развернуть");Check(shell.WindowState==WindowState.Maximized,"maximize caption command");
             Click(shell,"Восстановить окно");Check(shell.WindowState==WindowState.Normal,"restore caption command");
@@ -84,10 +97,12 @@ internal static partial class Program
             Check(accounts.Count==2 && accounts.All(p=>p.Sid==second.Sid),"two Codex accounts in one Windows session through the editor");
             var model=(ShellViewModel)shell.DataContext;
             model.Select(second);Check(store.Read().Preferences.SelectedCodexId==second.CodexId && model.Current==second,"selected tray profile survives reload");
+            Check(model.NextLocal()==accounts[0],"cycle wraps from last to first");
             model.Select(accounts.Single(p=>p.CodexId==null));
+            Check(model.NextLocal()==second,"cycle selects next local profile");
             Click(shell,"Настройки");Click(shell,"Светлая");Click(shell,"Сохранить настройки");
             Click(shell,"Другие настройки");
-            var keys=Nodes<ComboBox>(shell).Single();Check(keys.Items.Count==4 && keys.Items.Contains("Своё сочетание…"),"shortcut presets plus custom capture");
+            var selectors=Nodes<ComboBox>(shell).ToArray();Check(selectors.Length==2 && selectors[1].Items.Contains("Ctrl + Alt + N"),"separate shortcut for cycling through accounts");var keys=selectors[0];Check(keys.Items.Count==4 && keys.Items.Contains("Своё сочетание…"),"shortcut presets plus custom capture");
             Check(Nodes<Button>(shell).Any(b=>Equals(b.Content,"Проверить обновления")),"release check reachable from settings");
             Capture(shell,args,"light");
             Click(shell,"Назад к настройкам");Click(shell,"Тёмная");Click(shell,"Сохранить настройки");Click(shell,"Другие настройки");

@@ -2,6 +2,7 @@ using AccountManager.Core;
 using AccountManager.Windows;
 
 var win = new WindowsDesktop();
+if(args.Contains("--native-history")){await NativeChecks.Run();return;}
 if(args.Contains("--local-chat-check"))
 {
     using var reader=new CodexChatReader(null);

@@ -91,7 +91,7 @@ internal sealed partial class Shell
     {
         next.Validate();var old=Options;var options=next.Preferences;
         if(!string.Equals(old.HistoryPath,options.HistoryPath,StringComparison.OrdinalIgnoreCase))LockArchive();
-        integration.SetHotkey(options.Hotkey);
+        integration.SetHotkey(options.Hotkey,options.SwitchHotkey);
         try
         {
             if(old.StartWithWindows!=options.StartWithWindows)Integration.Startup(options.StartWithWindows);
@@ -100,7 +100,7 @@ internal sealed partial class Shell
         }
         catch
         {
-            integration.SetHotkey(old.Hotkey);
+            integration.SetHotkey(old.Hotkey,old.SwitchHotkey);
             if(old.StartWithWindows!=options.StartWithWindows)Integration.Startup(old.StartWithWindows);
             throw;
         }
@@ -142,8 +142,8 @@ internal sealed partial class Shell
             ["codexVersion"]=pkg?.Version??"unavailable",["installation"]=pkg==null?"unavailable":"AppX/MSIX",
             ["desktopProcessCount"]=pkg==null?0:WindowsDesktop.Count(pkg),["profileCount"]=vm.State.Profiles.Count,
             ["currentWindowsProfileRegistered"]=vm.Current!=null,["catalogDirectoryAccessible"]=CanList(store.Folder),
-            ["codexHomeAccessible"]=CanList(home),["authorizationState"]="verify-in-desktop",
-            ["switchMethod"]="windows-interactive-sign-in",["taskActivity"]="unknown",["recentErrors"]=errors.ToArray()};
+            ["codexHomeAccessible"]=CanList(home),["authorizationState"]="per-profile-account-read",
+            ["switchMethod"]="local-codex-profiles-or-windows-sign-in",["taskActivity"]="unknown",["recentErrors"]=errors.ToArray()};
     }
     private static bool CanList(string dir)
     {
