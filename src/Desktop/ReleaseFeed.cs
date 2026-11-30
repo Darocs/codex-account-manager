@@ -37,40 +37,33 @@ internal static class ReleaseFeed
         if(entries.Count==0)throw new InvalidDataException("MANIFEST");
         return entries.Where(a=>Newer(a.Version,current)).MaxBy(a=>Order(a.Version));
     }
-    private static async Task<string> GitHub(CancellationToken token,params string[] args)
+    private static readonly System.Net.Http.HttpClient Client=CreateClient();
+    private static System.Net.Http.HttpClient CreateClient()
     {
-        var exe=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"GitHub CLI","gh.exe");
-        if(!File.Exists(exe))throw new FileNotFoundException("GH");
-        var info=new ProcessStartInfo(exe){UseShellExecute=false,RedirectStandardOutput=true,RedirectStandardError=true,CreateNoWindow=true};
-        info.Environment["GH_PROMPT_DISABLED"]="1";
-        foreach(string arg in args)info.ArgumentList.Add(arg);
-        using var process=Process.Start(info)??throw new IOException();
-        using var timeout=CancellationTokenSource.CreateLinkedTokenSource(token);timeout.CancelAfter(TimeSpan.FromMinutes(5));
-        using var registration=timeout.Token.Register(()=>{try{if(!process.HasExited)process.Kill(true);}catch(InvalidOperationException){}});
-        var output=process.StandardOutput.ReadToEndAsync();var errors=process.StandardError.ReadToEndAsync();
-        await Task.WhenAll(output,errors,process.WaitForExitAsync(timeout.Token));
-        if(process.ExitCode!=0)throw new IOException("GH_ACCESS");
-        return await output;
+        var client=new System.Net.Http.HttpClient{Timeout=TimeSpan.FromMinutes(5)};
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("CodexAccountManager/0.1");
+        return client;
     }
     internal static async Task<UpdateAsset?> Online(string ext,string current,CancellationToken token)
     {
-        var tags=new List<string>();
-        using(var list=JsonDocument.Parse(await GitHub(token,"api","--paginate","--slurp","repos/"+Repository+"/releases?per_page=100")))
-        foreach(var page in list.RootElement.EnumerateArray())
-        foreach(var release in page.EnumerateArray())
-        {
-            var tag=release.GetProperty("tag_name").GetString();
-            if(tag?.StartsWith('v')==true && !release.GetProperty("draft").GetBoolean() && Newer(tag[1..],current))tags.Add(tag[1..]);
+        UpdateAsset? latest=null;
+        for(int page=1;;page++){
+            using var response=await Client.GetAsync($"https://api.github.com/repos/{Repository}/releases?per_page=100&page={page}",token);
+            response.EnsureSuccessStatusCode();
+            using var data=JsonDocument.Parse(await response.Content.ReadAsStreamAsync(token));
+            foreach(var release in data.RootElement.EnumerateArray()){
+                string? tag=release.GetProperty("tag_name").GetString();
+                if(release.GetProperty("draft").GetBoolean() || tag?.StartsWith('v')!=true || !Newer(tag[1..],latest?.Version??current))continue;
+                foreach(var item in release.GetProperty("assets").EnumerateArray()){
+                    string name=item.GetProperty("name").GetString()??"";
+                    if(name!=$"CodexAccountManager-{tag[1..]}-win-x64.{ext}")continue;
+                    string? digest=item.TryGetProperty("digest",out var hash)?hash.GetString():null;
+                    if(digest?.StartsWith("sha256:")!=true || Parse(name,digest[7..],ext,null) is not {} asset)throw new InvalidDataException("MANIFEST");
+                    latest=asset;break;
+                }
+            }
+            if(data.RootElement.GetArrayLength()<100)return latest;
         }
-        var latest=tags.MaxBy(Order);if(latest==null)return null;
-        using var json=JsonDocument.Parse(await GitHub(token,"api","repos/"+Repository+"/releases/tags/v"+latest));
-        foreach(var a in json.RootElement.GetProperty("assets").EnumerateArray()){
-            string name=a.GetProperty("name").GetString()??"";
-            if(name!=$"CodexAccountManager-{latest}-win-x64.{ext}")continue;
-            string? hash=a.TryGetProperty("digest",out var digest)?digest.GetString():null;
-            if(hash?.StartsWith("sha256:")==true && Parse(name,hash[7..],ext,null) is {} asset)return asset;
-        }
-        throw new InvalidDataException("MANIFEST");
     }
     internal static async Task Fetch(UpdateAsset asset,string target,CancellationToken ct)
     {
@@ -80,7 +73,13 @@ internal static class ReleaseFeed
                 using var input=File.OpenRead(Path.Combine(asset.Directory,asset.Name));
                 using var output=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None,81920,true);
                 await input.CopyToAsync(output,ct);
-            }else await GitHub(ct,"release","download","v"+asset.Version,"--repo",Repository,"--pattern",asset.Name,"--output",temp);
+            }else{
+                var address=$"https://github.com/{Repository}/releases/download/v{asset.Version}/{asset.Name}";
+                using var response=await Client.GetAsync(address,System.Net.Http.HttpCompletionOption.ResponseHeadersRead,ct);
+                response.EnsureSuccessStatusCode();
+                using var output=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None,81920,true);
+                await response.Content.CopyToAsync(output,ct);
+            }
             using(var stream=File.OpenRead(temp))
                 if(!Convert.ToHexString(await SHA256.HashDataAsync(stream,ct)).Equals(asset.Hash,StringComparison.OrdinalIgnoreCase))throw new InvalidDataException("HASH");
             File.Move(temp,target,true);

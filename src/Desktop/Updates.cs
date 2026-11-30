@@ -29,10 +29,11 @@ internal sealed partial class Shell
                 await ReleaseFeed.Fetch(asset,target,closing.Token);
                 if(installed){var psi=new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"msiexec.exe")){UseShellExecute=false};psi.ArgumentList.Add("/i");psi.ArgumentList.Add(target);Process.Start(psi);Quit();}
                 else note.Text=T("Новый EXE проверен и сохранён в ","Verified new EXE saved to ")+target;
-            }catch(OperationCanceledException){note.Text=T("Проверка прервана.","Check interrupted.");}
+            }catch(System.Net.Http.HttpRequestException e){note.Text=(int?)e.StatusCode is 403 or 429?T("GitHub временно ограничил запросы. Попробуйте позже.","GitHub has temporarily limited requests. Try again later."):T("Не удалось загрузить выпуск GitHub. Проверьте подключение и повторите попытку.","Could not download the GitHub release. Check your connection and try again.");}
+             catch(OperationCanceledException){note.Text=T("Проверка прервана.","Check interrupted.");}
              catch(InvalidDataException e){note.Text=e.Message=="HASH"?T("SHA-256 не совпал. Файл отклонён.","SHA-256 mismatch. File rejected."):T("В папке выпуска нужны пакет и SHA256SUMS.txt.","A release package and SHA256SUMS.txt are required.");}
              catch(Exception e) when(e is IOException or UnauthorizedAccessException or JsonException or System.ComponentModel.Win32Exception){
-                note.Text=folder==null?T("Для приватного GitHub нужен установленный GitHub CLI с доступом к репозиторию. Можно скачать файлы выпуска в одну папку и выбрать её здесь.","Private GitHub requires an authenticated GitHub CLI installation. You can also download release files into one folder and select it here."):T("Проверьте доступ к папке выпуска.","Check release folder access.");}
+                note.Text=folder==null?T("Не удалось прочитать выпуск. Проверьте подключение или выберите папку с файлами выпуска.","Could not read the release. Check your connection or select a folder containing the release files."):T("Проверьте доступ к папке выпуска.","Check release folder access.");}
         }
         var folder=Button(T("Из папки выпуска…","From release folder…"),()=>{var d=new OpenFolderDialog();if(d.ShowDialog(this)==true)Run(()=>Check(d.FolderName));});
         folder.Width=162;folder.Height=33;folder.Margin=new Thickness(0,0,12,0);actions.Children.Add(folder);

@@ -50,14 +50,15 @@ internal static class DesktopSidebar
         if(!File.Exists(path) || File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint))return null;
         return JsonNode.Parse(File.ReadAllBytes(path));
     }
-    private static NativeProject? Assigned(Conversation chat,List<NativeProject> projects,JsonNode? old)
+    private static NativeProject? Assigned(Conversation chat,List<NativeProject> projects,JsonNode? old,string home)
     {
         if(chat.ProjectId!=null)return projects.Find(p=>p.Id==chat.ProjectId);
         string id=chat.Id.ToString();
         if(old?["projectless-thread-ids"] is JsonArray ungrouped && ungrouped.Any(n=>n?.GetValue<string>()==id))return null;
         if(old?["thread-project-assignments"]?[id] is {} membership && membership["projectKind"]?.GetValue<string>()=="local" &&
             membership["projectId"]?.GetValue<string>() is {} prior){
-            var match=projects.Find(p=>p.Id==prior);
+            string? server=old["app-server-project-id-by-legacy-project-id-by-host"]?["local:"+home]?[prior]?.GetValue<string>();
+            var match=projects.Find(p=>p.Id==(server??prior));
             if(match!=null)return match;
             string? name=old["local-projects"]?[prior]?["name"]?.GetValue<string>();
             if(name!=null && projects.Count(p=>p.Name==name)==1)return projects.Find(p=>p.Name==name);
@@ -68,11 +69,11 @@ internal static class DesktopSidebar
             .OrderByDescending(m=>m.path.Length).Select(m=>m.project).FirstOrDefault();
     }
 
-    internal static async Task Sync(string from,string home,CodexChatReader source,CodexChatReader receiver,Dictionary<Guid,Conversation> originals,
+    internal static async Task<bool> Sync(string from,string home,string receiverHome,Func<bool> receiverRunning,CodexChatReader source,CodexChatReader receiver,Dictionary<Guid,Conversation> originals,
         IEnumerable<Receipt> copies,CancellationToken ct)
     {
         var incoming=await source.Projects(ct);
-        if(incoming.Count==0)return;
+        if(incoming.Count==0)return true;
         var existing=await receiver.Projects(ct);
         var matched=new Dictionary<string,string>();
         foreach(var project in incoming){
@@ -83,20 +84,28 @@ internal static class DesktopSidebar
             }
             matched[project.Id]=other.Id;
         }
-        var old=Legacy(home);
+        var old=(JsonNode?)SidebarSettings.Read(home)??Legacy(home);
+        var recipientView=SidebarSettings.Read(receiverHome);
+        var viewAssignments=new Dictionary<Guid,string?>();
         var chats=(await receiver.Conversations(ct)).ToDictionary(c=>c.Id);
         var expected=new Dictionary<Guid,string>();
         foreach(var copy in copies){
             if(!originals.TryGetValue(copy.Source,out var chat) || !chats.TryGetValue(copy.Copy,out var recipient))continue;
-            if(recipient.ProjectId!=null)continue; // Keep a project chosen in the receiving account.
-            var group=Assigned(chat,incoming,old);
-            if(group==null)continue;
-            string project=matched[group.Id];
+            string thread=recipient.Id.ToString();
+            var group=Assigned(chat,incoming,old,home);
+            string? displayGroup=group==null?recipient.ProjectId:matched[group.Id];
+            viewAssignments[recipient.Id]=displayGroup;
+            if(displayGroup==null || recipient.ProjectId==displayGroup)continue;
+            if(recipient.ProjectId!=null && (recipientView==null || recipientView["thread-project-assignments"]?[thread]!=null ||
+                recipientView["projectless-thread-ids"] is JsonArray flat && flat.Any(v=>v?.GetValue<string>()==thread)))continue;
+            string project=displayGroup;
             await receiver.AssignProject(recipient.Id,project,ct);expected[recipient.Id]=project;
         }
         if(expected.Count>0){
             var actual=(await receiver.Conversations(ct)).ToDictionary(c=>c.Id);
             if(expected.Any(p=>!actual.TryGetValue(p.Key,out var chat) || chat.ProjectId!=p.Value))throw new IOException("HISTORY_PROJECT");
         }
+        var visibleGroups=existing.Where(p=>matched.ContainsValue(p.Id)).ToList();
+        return SidebarSettings.Publish(receiverHome,visibleGroups,viewAssignments,receiverRunning);
     }
 }

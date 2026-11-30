@@ -7,7 +7,7 @@ using static AccountManager.Windows.ConversationCopies;
 
 namespace AccountManager.Windows;
 
-public sealed record HistorySyncResult(int Written,int Unchanged,int Failed);
+public sealed record HistorySyncResult(int Written,int Unchanged,int Failed,bool SidebarPending=false);
 
 public static class NativeHistorySync
 {
@@ -21,7 +21,7 @@ public static class NativeHistorySync
         await Task.WhenAll(a.Initialize(ct),b.Initialize(ct));
         var logins=await Task.WhenAll(a.Login(ct),b.Login(ct));
         if(pair.FirstLogin!=Identity(logins[0]) || pair.SecondLogin!=Identity(logins[1]))throw new InvalidOperationException("HISTORY_ACCOUNT");
-        return await Sync(folder,first,second,a,b,ct);
+        return await Sync(folder,first,second,a,b,ct,home=>WindowsDesktop.ProfileRunning(home==first?pair.First:pair.Second));
     }
 
     public static string Identity(CodexLogin who)
@@ -30,7 +30,7 @@ public static class NativeHistorySync
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(who.Email.Trim().ToUpperInvariant())));
     }
 
-    internal static async Task<HistorySyncResult> Sync(string folder,string homeA,string homeB,CodexChatReader a,CodexChatReader b,CancellationToken ct)
+    internal static async Task<HistorySyncResult> Sync(string folder,string homeA,string homeB,CodexChatReader a,CodexChatReader b,CancellationToken ct,Func<string,bool>? running=null)
     {
         static string Key(string home)=>Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Path.GetFullPath(home).TrimEnd(Path.DirectorySeparatorChar).ToUpperInvariant())));
         if(Key(homeA)==Key(homeB))throw new InvalidDataException("SHARED_HOME");
@@ -105,12 +105,13 @@ public static class NativeHistorySync
             }
         }
 
+        bool pending=false;
         foreach(var (source,dest) in new[]{(first,second),(second,first)}){
             var applicable=receipts.Where(r=>r.From==source.Key && r.To==dest.Key && source.Chats.ContainsKey(r.Source) &&
                 File.Exists(Located(dest,r.Copy,r.Relative)));
-            await DesktopSidebar.Sync(source.Key,source.Home,source.Reader,dest.Reader,source.Chats,applicable,ct);
+            if(!await DesktopSidebar.Sync(source.Key,source.Home,dest.Home,()=>running?.Invoke(dest.Home)==true,source.Reader,dest.Reader,source.Chats,applicable,ct))pending=true;
         }
-        return new(written,unchanged,failed);
+        return new(written,unchanged,failed,pending);
     }
 
     private static string Located(Side side,Guid id,string relative)

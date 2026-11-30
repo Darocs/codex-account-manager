@@ -9,7 +9,7 @@ internal static class TransferChecks
     {
         var asset=await ReleaseFeed.Online("msi","0.0.0",CancellationToken.None)??throw new Exception("Expected a published Windows MSI");
         var target=Path.Combine(Path.GetTempPath(),"cam-qa-"+Guid.NewGuid().ToString("N")+".msi");
-        try{await ReleaseFeed.Fetch(asset,target,CancellationToken.None);Console.WriteLine("PASS verified private GitHub release download "+asset.Version);}
+        try{await ReleaseFeed.Fetch(asset,target,CancellationToken.None);Console.WriteLine("PASS verified public GitHub release download "+asset.Version);}
         finally{File.Delete(target);}
     }
     internal static async Task Run(string root,bool live)

@@ -51,6 +51,7 @@ internal sealed partial class Shell
         var result=await Task.Run(()=>NativeHistorySync.Run(pair,store.Folder,closing.Token),closing.Token);
         historyStatus=T($"Записано: {result.Written}. Без изменений: {result.Unchanged}. Ошибок проверки: {result.Failed}.",
             $"Written: {result.Written}. Unchanged: {result.Unchanged}. Verification errors: {result.Failed}.");
+        if(result.SidebarPending)historyStatus+=T(" Группы обновятся при следующем запуске закрытого профиля через CAM."," Project groups will update when CAM next starts the closed profile.");
         status.Text=historyStatus;if(tab==3)Render();
     }
 
@@ -65,7 +66,7 @@ internal sealed partial class Shell
         }
         _=NotifyIfSlow();
         try{await SyncPair();return " "+historyStatus;}
-        catch(Exception ex) when(ex is IOException or InvalidOperationException or UnauthorizedAccessException or JsonException){
+        catch(Exception ex) when(ex is IOException or InvalidOperationException or UnauthorizedAccessException or JsonException or Microsoft.Data.Sqlite.SqliteException){
             historyStatus=T("История не синхронизирована. Проверьте вход обоих аккаунтов в разделе «История».","History did not sync. Check both sign-ins on the History page.");
             return " "+historyStatus;
         }finally{slow.Cancel();}

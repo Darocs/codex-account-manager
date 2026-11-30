@@ -47,9 +47,23 @@ internal static class NativeChecks
                 Console.WriteLine($"result {result.Written}/{result.Unchanged}/{result.Failed}, lists {left.Count}/{right.Count}");
                 return (left,right,result);
             }
+            using(var settings=SidebarSettings.Open(b,Microsoft.Data.Sqlite.SqliteOpenMode.ReadWriteCreate)){
+                using var cmd=settings.CreateCommand();
+                cmd.CommandText="CREATE TABLE settings(scope TEXT NOT NULL,key TEXT NOT NULL,value TEXT NOT NULL,PRIMARY KEY(scope,key)); INSERT INTO settings VALUES('global','local-projects','{}'),('user','local-projects','{}'),('global','untouched','42')";
+                cmd.ExecuteNonQuery();
+            }
+            Check(!SidebarSettings.Publish(b,[new NativeProject("fixture","Preview",[root])],new(),()=>true) &&
+                SidebarSettings.Read(b)!["local-projects"]!.AsObject().Count==0,"running Desktop keeps its cached project list until a closed-window sync");
             var initial=await Sync();
             Check(initial.R.Failed==0 && initial.R.Written==3 && initial.A.Count==3 && initial.B.Count==3 && initial.B.Count(c=>c.Archived)==1,"native active and archived chats travel in both directions");
             var copy=initial.B.Single(c=>c.Title=="Fixture Alpha");
+            var sidebar=SidebarSettings.Read(b)!;
+            Check(sidebar["local-projects"]!.AsObject().Count==2 && sidebar["thread-project-assignments"]![copy.Id.ToString()]?["projectId"]?.GetValue<string>()==copy.ProjectId,
+                "Desktop settings expose all project groups and copied chat membership");
+            using(var settings=SidebarSettings.Open(b,Microsoft.Data.Sqlite.SqliteOpenMode.ReadOnly)){
+                using var cmd=settings.CreateCommand();cmd.CommandText="SELECT COUNT(*) FROM settings WHERE (scope='user' AND key='local-projects' AND value='{}') OR (key='untouched' AND value='42')";
+                Check(Convert.ToInt32(cmd.ExecuteScalar())==2,"unrelated settings and account scope preserved");
+            }
             using(var cold=new CodexChatReader(b,true)){
                 await cold.Initialize(ct);
                 var projects=await cold.Projects(ct);
