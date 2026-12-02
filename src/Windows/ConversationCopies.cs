@@ -11,7 +11,7 @@ namespace AccountManager.Windows;
 internal static class ConversationCopies
 {
     internal const string Originator="codex_account_manager";
-    internal sealed record Receipt(string From,Guid Source,string To,Guid Copy,string Relative,string SourceStamp,string Digest,string Transcript,bool Named=true);
+    internal sealed record Receipt(string From,Guid Source,string To,Guid Copy,string Relative,string SourceStamp,string Digest,string Transcript,bool Named=true,string? TitleHash=null);
     internal sealed record Material(string Temp,string Digest,string Transcript);
     internal static string Stamp(Conversation c)
     {
@@ -43,7 +43,7 @@ internal static class ConversationCopies
         return full;
     }
 
-    internal static async Task<Material> Prepare(string folder,CodexChatReader reader,Conversation source,Guid id,CancellationToken token)
+    internal static async Task<Material> Prepare(string folder,CodexChatReader reader,Conversation source,Guid id,CancellationToken token,int skipTurns=0,string? prefixPath=null)
     {
         string tmp=Path.Combine(folder,Guid.NewGuid().ToString("N")+".tmp");
         try{
@@ -52,8 +52,14 @@ internal static class ConversationCopies
             using(var writer=new StreamWriter(file,new UTF8Encoding(false))){
                 string when=Iso(source.Created);
                 void Event(string type,object payload)=>writer.WriteLine(JsonSerializer.Serialize(new {timestamp=when,type,payload}));
-                Event("session_meta",new {id=id.ToString(),timestamp=when,cwd=source.Cwd,originator=Originator,cli_version="0.1",source="cli",model_provider="openai"});
+                if(prefixPath!=null){
+                    using var original=File.OpenRead(prefixPath);
+                    original.CopyTo(file);
+                    if(file.Length>0)file.WriteByte((byte)'\n');
+                }else Event("session_meta",new {id=id.ToString(),timestamp=when,cwd=source.Cwd,originator=Originator,cli_version="0.1",source="cli",model_provider="openai"});
                 await foreach(var turn in reader.Transcript(source.Id,token)){
+                    if(skipTurns>0){skipTurns--;continue;}
+                    if(!turn.Complete)throw new InvalidOperationException("HISTORY_ACTIVE");
                     var turnId=turn.Id;
                     when=Iso(turn.Started??source.Created);
                     Event("event_msg",new {type="task_started",turn_id=turnId,started_at=turn.Started??source.Created});
@@ -133,7 +139,7 @@ internal static class ConversationCopies
     internal static bool Install(Material material,string path,string? expected)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        if(!File.Exists(path)){File.Move(material.Temp,path);return true;}
+        if(!File.Exists(path)){if(expected!=null)return false;File.Move(material.Temp,path);return true;}
         using var guard=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read|FileShare.Delete);
         string current=Convert.ToHexString(SHA256.HashData(guard));
         if(current==material.Digest)return true;

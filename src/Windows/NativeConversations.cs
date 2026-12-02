@@ -6,7 +6,7 @@ namespace AccountManager.Windows;
 
 internal sealed record Conversation(Guid Id,string Title,string Cwd,long Created,long Updated,bool Archived,string? Path,string? Originator,string? ProjectId=null);
 internal sealed record ChatLine(string Role,string Text);
-internal sealed record ChatTurn(string Id,long? Started,long? Ended,List<ChatLine> Lines);
+internal sealed record ChatTurn(string Id,long? Started,long? Ended,List<ChatLine> Lines,bool Complete);
 
 public sealed partial class CodexChatReader
 {
@@ -54,7 +54,7 @@ public sealed partial class CodexChatReader
                             break;
                     }
                 }
-                if(lines.Count!=0)yield return new(row.GetProperty("id").GetString()!,Time(row,"startedAt"),Time(row,"completedAt"),lines);
+                if(lines.Count!=0)yield return new(row.GetProperty("id").GetString()!,Time(row,"startedAt"),Time(row,"completedAt"),lines,StringValue(row,"status") is "completed" or "interrupted" or "failed");
             }
             cursor=StringValue(result,"nextCursor");
             if(cursor!=null && !pages.Add(cursor))throw new InvalidDataException("HISTORY_PAGE");

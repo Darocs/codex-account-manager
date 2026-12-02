@@ -164,6 +164,12 @@ public sealed partial class WindowsDesktop
         }catch(Exception ex) when(ex is ArgumentException or InvalidOperationException or Win32Exception or System.Management.ManagementException){return null;}
     }
 
+    public static bool ProfileWindowOpen(Guid? account)
+    {
+        var pkg=Find();
+        return pkg!=null && FindWindow(pkg,account is Guid id?Path.Combine(AccountRoot(id),"desktop"):null)!=null;
+    }
+
     public static bool ProfileRunning(Guid? account)
     {
         var pkg=GetLaunchPackage();

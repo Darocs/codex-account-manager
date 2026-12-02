@@ -36,10 +36,22 @@ internal sealed partial class Shell
         _=>T("Не удалось проверить вход","Could not check sign-in")};
 
     private CodexLogin? Known(Profile p)=>logins.TryGetValue(p.CodexId??Guid.Empty,out var state)?state.Login:null;
+    private readonly HashSet<Guid> openWindows=new();
+    private async Task RefreshOpenWindows()
+    {
+        var local=vm.State.Profiles.Where(p=>p.Sid==vm.CurrentSid).ToArray();
+        try{
+            var open=await Task.Run(()=>local.Where(p=>WindowsDesktop.ProfileWindowOpen(p.CodexId)).Select(p=>p.CodexId??Guid.Empty).ToArray());
+            if(closing.IsCancellationRequested)return;
+            openWindows.Clear();openWindows.UnionWith(open);
+            foreach(var p in local)if(trayProfiles.TryGetValue(p.CodexId??Guid.Empty,out var item))item.Text=TrayProfile(p);
+        }catch(Exception ex) when(ex is InvalidOperationException or System.ComponentModel.Win32Exception or UnauthorizedAccessException){}
+    }
     private string TrayProfile(Profile p)
     {
         string label=(p==vm.Current?"✓  ":"")+p.Name;
         if(p.Sid==vm.CurrentSid)label+=" · "+LoginLabel(Known(p));
+        if(p.Sid==vm.CurrentSid && openWindows.Contains(p.CodexId??Guid.Empty))label+=T(" · окно открыто"," · window open");
         return label.Replace("&","&&");
     }
     private Task<CodexLogin> CheckLogin(Profile p,bool force=false)

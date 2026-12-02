@@ -7,9 +7,9 @@ using static AccountManager.Windows.ConversationCopies;
 
 namespace AccountManager.Windows;
 
-public sealed record HistorySyncResult(int Written,int Unchanged,int Failed,bool SidebarPending=false);
+public sealed record HistorySyncResult(int Written,int Unchanged,int Failed,bool SidebarPending=false,int Pending=0,int Conflicts=0);
 
-public static class NativeHistorySync
+public static partial class NativeHistorySync
 {
     private sealed record Side(string Key,string Home,CodexChatReader Reader,Dictionary<Guid,Conversation> Chats);
 
@@ -48,12 +48,30 @@ public static class NativeHistorySync
         var lists=await Task.WhenAll(a.Conversations(ct),b.Conversations(ct));
         var first=new Side(Key(homeA),homeA,a,lists[0].ToDictionary(c=>c.Id));
         var second=new Side(Key(homeB),homeB,b,lists[1].ToDictionary(c=>c.Id));
-        int written=0,unchanged=0,failed=0;
+        int written=0,unchanged=0,failed=0,deferred=0,conflicts=0;
+        var handled=new HashSet<(string,Guid)>();
+        foreach(var prior in receipts.GroupBy(r=>(r.From,r.Source,r.To)).Select(g=>g.Last()).ToArray()){
+            var source=prior.From==first.Key?first:second;
+            var dest=source==first?second:first;
+            if(source.Key!=prior.From || dest.Key!=prior.To || !source.Chats.TryGetValue(prior.Source,out var original) ||
+                !dest.Chats.TryGetValue(prior.Copy,out var copy) || original.Path==null || copy.Path==null)continue;
+            try{
+                var (result,state)=await Reconcile(source,dest,original,copy,prior,running,ct);
+                if(result==Merge.Diverged)continue;
+                if(result==Merge.Conflict)conflicts++;
+                else if(result==Merge.Pending)deferred++;
+                else if(result==Merge.Updated)written++;
+                else unchanged++;
+                if(state!=prior){receipts[receipts.IndexOf(prior)]=state;Save();}
+            }catch(Exception ex) when(ex is IOException or InvalidOperationException or UnauthorizedAccessException or JsonException or KeyNotFoundException or Microsoft.Data.Sqlite.SqliteException){failed++;}
+            handled.Add((source.Key,original.Id));handled.Add((dest.Key,copy.Id));
+        }
         foreach(var (source,dest) in new[]{(first,second),(second,first)}){
             var verify=new List<Guid>();
             foreach(var chat in source.Chats.Values){
                 ct.ThrowIfCancellationRequested();
                 try{
+                    if(handled.Contains((source.Key,chat.Id)))continue;
                     string stamp=Stamp(chat);
                     var incoming=receipts.LastOrDefault(r=>r.To==source.Key && r.Copy==chat.Id);
                     if(incoming!=null){
@@ -89,7 +107,7 @@ public static class NativeHistorySync
                                 // The recipient continued working in their copy. Preserve it as a separate branch.
                                 next=CopyId(source.Key,chat.Id,dest.Key,next);prior=null;continue;
                             }
-                            var receipt=new Receipt(source.Key,chat.Id,dest.Key,next,relative,stamp,material.Digest,material.Transcript,false);
+                            var receipt=new Receipt(source.Key,chat.Id,dest.Key,next,relative,stamp,material.Digest,material.Transcript,false,TitleHash(chat.Title));
                             if(prior!=null)receipts.Remove(prior);
                             receipts.Add(receipt);Save();
                             await dest.Reader.NameConversation(next,chat.Title,ct,chat.Archived);
@@ -97,7 +115,8 @@ public static class NativeHistorySync
                             verify.Add(next);written++;break;
                         }finally{File.Delete(material.Temp);}
                     }
-                }catch(Exception ex) when(ex is IOException or InvalidOperationException or UnauthorizedAccessException or JsonException or KeyNotFoundException or ArgumentOutOfRangeException){failed++;}
+                }catch(InvalidOperationException ex) when(ex.Message=="HISTORY_ACTIVE"){deferred++;}
+                catch(Exception ex) when(ex is IOException or InvalidOperationException or UnauthorizedAccessException or JsonException or KeyNotFoundException or ArgumentOutOfRangeException){failed++;}
             }
             if(verify.Count>0){
                 var visible=(await dest.Reader.Conversations(ct)).Select(c=>c.Id).ToHashSet();
@@ -111,7 +130,7 @@ public static class NativeHistorySync
                 File.Exists(Located(dest,r.Copy,r.Relative)));
             if(!await DesktopSidebar.Sync(source.Key,source.Home,dest.Home,()=>running?.Invoke(dest.Home)==true,source.Reader,dest.Reader,source.Chats,applicable,ct))pending=true;
         }
-        return new(written,unchanged,failed,pending);
+        return new(written,unchanged,failed,pending,deferred,conflicts);
     }
 
     private static string Located(Side side,Guid id,string relative)

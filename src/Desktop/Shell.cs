@@ -150,8 +150,20 @@ internal sealed partial class Shell : Window, IDisposable
         if(vm.NextLocal() is {} next)Switch(next);
         else tray.ShowBalloonTip(2000,Title,T("Добавьте второй аккаунт Codex в этом сеансе Windows.","Add a second Codex account in this Windows session."),Forms.ToolTipIcon.Info);
     }
+    private bool launchQueued;
+    internal async void LaunchSelected(){
+        if(launchQueued)return;
+        launchQueued=true;
+        try{
+            while(busy && !closing.IsCancellationRequested)await Task.Delay(150,closing.Token);
+            if(!closing.IsCancellationRequested)Run(OpenSelected);
+        }catch(OperationCanceledException) when(closing.IsCancellationRequested){}
+        finally{launchQueued=false;}
+    }
     private async Task OpenSelected(){
-        var p=vm.Current;string sync=p==null?"":await SyncBeforeSwitch(p);
+        var p=vm.Current;
+        bool open=await Task.Run(()=>WindowsDesktop.ProfileWindowOpen(p?.CodexId),closing.Token);
+        string sync=p==null || open?"":await SyncBeforeSwitch(p);
         await desktop.OpenAccountAsync(p?.CodexId,closing.Token);
         if(p!=null)status.Text=await SelectOpened(p,p)+sync;
     }
@@ -179,6 +191,8 @@ internal sealed partial class Shell : Window, IDisposable
     });
     private void Tray()
     {
+        string tooltip=Title+(vm.Current==null?"":" · "+vm.Current.Name);
+        tray.Text=tooltip[..Math.Min(63,tooltip.Length)];
         var menu=new Forms.ContextMenuStrip();
         void Item(string label,Action action)=>menu.Items.Add(label,null,(_,_)=>Dispatcher.InvokeAsync(action));
         menu.Items.Add(T("Выбранный профиль: ","Selected profile: ")+(vm.Current?.Name??T("не добавлен","not added"))).Enabled=false;
@@ -187,7 +201,7 @@ internal sealed partial class Shell : Window, IDisposable
             var item=menu.Items.Add(TrayProfile(p),null,(_,_)=>Dispatcher.InvokeAsync(()=>Switch(p)));
             if(p.Sid==vm.CurrentSid)trayProfiles[p.CodexId??Guid.Empty]=item;
         }
-        menu.Opening+=(_,_)=>RefreshLogins();
+        menu.Opening+=(_,_)=>{RefreshLogins();_=RefreshOpenWindows();};
         if(archive!=null){
             var next=new Forms.ToolStripMenuItem(T("Продолжить чат в…","Continue chat in…"));
             next.DropDownOpening+=(_,_)=>{
@@ -210,7 +224,7 @@ internal sealed partial class Shell : Window, IDisposable
             next.DropDownItems.Add("…");menu.Items.Add(next);
         }
         menu.Items.Add(new Forms.ToolStripSeparator());
-        Item(T("Добавить аккаунт","Add account"),()=>{Reveal();Edit(null);});Item(T("Открыть Codex","Open Codex"),()=>Run(OpenSelected));
+        Item(T("Добавить аккаунт","Add account"),()=>{Reveal();Edit(null);});Item(T("Открыть ChatGPT","Open ChatGPT")+(vm.Current==null?"":" · "+vm.Current.Name.Replace("&","&&")),LaunchSelected);
         Item(T("Перезапустить Codex","Restart Codex"),Restart);Item(T("Настройки","Settings"),()=>{Reveal();Navigate(1);});
         Item(T("Выход","Exit"),Quit);
         var old=tray.ContextMenuStrip;tray.ContextMenuStrip=menu;
@@ -237,6 +251,8 @@ internal sealed partial class Shell : Window, IDisposable
             "USER_UNAVAILABLE"=>T("Пользователь Windows недоступен.","Windows user is unavailable."),
             "SHARED_HOME"=>T("Каталог Codex перенаправлен за пределы личного профиля или через ссылку. Проверьте настройки пользователя Windows.","Codex storage points outside the user profile or through a link. Check the Windows user's settings."),
             "SWITCH_UNAVAILABLE"=>T("Windows отклонила запрос смены пользователя.","Windows declined the switch request."),
+            "RULES_CHANGED"=>T("Правила изменились во время сохранения. Откройте редактор снова.","Instructions changed during save. Reopen the editor."),
+            "RULES_SIZE"=>T("Файл глобальных инструкций превышает 32 КиБ. Сократите текст.","Global instructions exceed 32 KiB. Shorten the text."),
             "PROFILE_IN_BACKGROUND"=>T("Окно профиля открыто в фоне. Выберите его на панели задач.","The profile window is open in the background. Select it on the taskbar."),
             "PROFILE_LAUNCH"=>T("Не удалось открыть отдельное окно этого аккаунта в установленном Codex Desktop.","Could not open a separate window for this account in the installed Codex Desktop."),
             "LAUNCH_UNVERIFIED"=>T("Запуск Codex не подтверждён.","Codex launch could not be verified."),

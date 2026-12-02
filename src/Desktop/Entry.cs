@@ -9,14 +9,23 @@ internal static class Entry
         bool shortcutReady = DesktopShortcut.EnsureForLaunch(args);
         var host = new WindowsDesktop();
         string id = "CodexAccountManager." + host.CurrentSid;
+        bool openSelected=args.SequenceEqual(["--open-selected"]);
+        string selectedEvent=@"Local\"+id+".open-selected";
         using var mutex = new Mutex(true, @"Global\" + id, out bool first);
         if (!first)
         {
-            if (EventWaitHandle.TryOpenExisting(@"Local\" + id + ".show", out var existing))
-                using (existing) existing.Set();
-            return 0;
+            string name=openSelected?selectedEvent:@"Local\"+id+".show";
+            for(int attempt=0;attempt<40;attempt++){
+                if(EventWaitHandle.TryOpenExisting(name,out var existing)){
+                    using(existing)existing.Set();
+                    return 0;
+                }
+                Thread.Sleep(50);
+            }
+            return 1;
         }
         using var show = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\" + id + ".show");
+        using var selected=new EventWaitHandle(false,EventResetMode.AutoReset,selectedEvent);
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         var store = new CatalogStore(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CodexAccountManager"));
         try
@@ -33,13 +42,15 @@ internal static class Entry
             using var window = new Shell(store, catalog, host);
             app.MainWindow = window;
             var registration = ThreadPool.RegisterWaitForSingleObject(show, (_,_) => window.Dispatcher.InvokeAsync(window.Reveal), null, Timeout.Infinite,false);
+            var launch=ThreadPool.RegisterWaitForSingleObject(selected,(_,_)=>window.Dispatcher.InvokeAsync(window.LaunchSelected),null,Timeout.Infinite,false);
             try
             {
-                window.Start(args.Contains("--login"));
+                if(openSelected)window.Dispatcher.InvokeAsync(window.LaunchSelected);
+                else window.Start(args.Contains("--login"));
                 if(!shortcutReady)window.ShortcutUnavailable();
                 return app.Run();
             }
-            finally { registration.Unregister(null); }
+            finally { registration.Unregister(null);launch.Unregister(null); }
         }
         catch
         {

@@ -25,6 +25,8 @@ $dataDir = Join-Path $env:LOCALAPPDATA 'CodexAccountManager'
 $desktopDir = [Environment]::GetFolderPath('DesktopDirectory')
 $portableLink = Join-Path $desktopDir 'Codex Account Manager (portable).lnk'
 $msiLink = Join-Path $desktopDir 'Codex Account Manager.lnk'
+$portableChat = Join-Path $desktopDir 'ChatGPT (CAM portable).lnk'
+if (Test-Path -LiteralPath $portableChat) { throw 'Requires a clean portable launcher location' }
 if ((Test-Path -LiteralPath $portableLink) -or (Test-Path -LiteralPath $msiLink) -or (Test-Path $installDir) -or (Test-Path $dataDir)) { throw 'Full MSI test requires a clean manager account' }
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
 function Invoke-Button($window, [string]$name) {
@@ -66,6 +68,7 @@ Test-EntryPoint $exe
 $linkShell = New-Object -ComObject WScript.Shell
 if (!(Test-Path -LiteralPath $portableLink) -or $linkShell.CreateShortcut($portableLink).TargetPath -ne $exe) { throw 'Portable launch did not create the desktop shortcut' }
 Test-EntryPoint $portableLink
+if (!(Test-Path -LiteralPath $portableChat) -or $linkShell.CreateShortcut($portableChat).TargetPath -ne $exe -or $linkShell.CreateShortcut($portableChat).Arguments -ne '--open-selected') { throw 'Portable selected-account shortcut mismatch' }
 Invoke-Msi @('/i', ('"'+$msi+'"'), '/qn','/norestart')
 try {
     $installed = Join-Path $installDir 'CodexAccountManager.exe'
@@ -78,5 +81,5 @@ try {
 if (Test-Path (Join-Path $installDir 'CodexAccountManager.exe')) { throw 'MSI uninstall incomplete' }
 if (Test-Path -LiteralPath $msiLink) { throw 'Uninstall left the MSI desktop shortcut' }
 if (!(Test-Path -LiteralPath $portableLink) -or $linkShell.CreateShortcut($portableLink).TargetPath -ne $exe) { throw 'MSI affected the portable shortcut' }
-Remove-Item -LiteralPath $portableLink
+Remove-Item -LiteralPath $portableLink,$portableChat
 Write-Output 'PASS clean MSI install, both desktop shortcuts start the app, and independent uninstall'

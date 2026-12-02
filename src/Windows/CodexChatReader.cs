@@ -17,7 +17,7 @@ public sealed partial class CodexChatReader : IDisposable
 
     public CodexChatReader(Guid? account):this(WindowsDesktop.AccountHome(account),account.HasValue) { }
 
-    internal CodexChatReader(string home,bool isolated)
+    internal CodexChatReader(string home,bool isolated,bool indexHistory=false)
     {
         var package=WindowsDesktop.Find()??throw new InvalidOperationException("MISSING_CODEX");
         if(!Directory.Exists(home))throw new InvalidOperationException("CHAT_HOME");
@@ -26,6 +26,12 @@ public sealed partial class CodexChatReader : IDisposable
             RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true,
             StandardInputEncoding=Utf8,StandardOutputEncoding=Utf8 };
         start.ArgumentList.Add("app-server");
+        if(indexHistory){
+            foreach(string option in new[]{"features.background_paginated_rollout_migration=true","features.plugins=false","features.remote_plugin=false"}){
+                start.ArgumentList.Add("-c");start.ArgumentList.Add(option);
+            }
+            start.Environment["GIT_ALLOW_PROTOCOL"]="file";
+        }
         start.Environment["CODEX_HOME"]=home;
         if(isolated)
             foreach(var key in new[]{"OPENAI_API_KEY","CODEX_API_KEY","CODEX_ACCESS_TOKEN","CHATGPT_ACCESS_TOKEN"})start.Environment.Remove(key);

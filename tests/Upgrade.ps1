@@ -23,7 +23,13 @@ try {
     $actual = $shell.CreateShortcut($shortcut).TargetPath
     if ([IO.Path]::GetFullPath($actual) -ne [IO.Path]::GetFullPath($target)) { throw 'Incorrect Start menu target' }
     if (!(Test-Path -LiteralPath $desktopLink) -or $shell.CreateShortcut($desktopLink).TargetPath -ne $target) { throw 'Incorrect desktop shortcut after upgrade' }
-    Write-Output 'PASS MSI upgrade from RC 7, Start menu and desktop targets'
+    foreach ($place in 'Programs','DesktopDirectory') {
+        $path = Join-Path ([Environment]::GetFolderPath($place)) 'ChatGPT (CAM).lnk'
+        if (!(Test-Path -LiteralPath $path)) { throw 'Missing selected-account launcher' }
+        $entry = $shell.CreateShortcut($path)
+        if ($entry.TargetPath -ne $target -or $entry.Arguments -ne '--open-selected') { throw 'Invalid account launcher' }
+    }
+    Write-Output 'PASS MSI upgrade from RC 8, manager and selected-account shortcuts'
 } finally {
     if ($installed) { Install '/x' $installed }
 }

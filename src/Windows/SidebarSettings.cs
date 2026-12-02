@@ -10,9 +10,10 @@ internal static class SidebarSettings
     private static readonly string[] Keys=["local-projects","project-order","thread-project-assignments","thread-project-membership-host-ids","projectless-thread-ids","app-server-project-id-by-legacy-project-id-by-host"];
     private static readonly Lazy<bool> Provider=new(()=>{SQLitePCL.raw.SetProvider(new SQLitePCL.SQLite3Provider_winsqlite3());return true;});
     internal static SqliteConnection Open(string home,SqliteOpenMode mode)
+        =>OpenDatabase(Path.Combine(home,".codex-global-state.sqlite"),mode);
+    internal static SqliteConnection OpenDatabase(string path,SqliteOpenMode mode)
     {
         _=Provider.Value;
-        string path=Path.Combine(home,".codex-global-state.sqlite");
         foreach(string suffix in new[]{"","-wal","-shm","-journal"})
             if(File.Exists(path+suffix) && File.GetAttributes(path+suffix).HasFlag(FileAttributes.ReparsePoint))throw new IOException("HISTORY_PATH");
         var db=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=path,Mode=mode,Pooling=false,DefaultTimeout=3}.ToString());

@@ -8,10 +8,12 @@
     <Directory Id="TARGETDIR" Name="SourceDir"><Directory Id="LocalAppDataFolder"><Directory Id="ProgramsFolder" Name="Programs"><Directory Id="INSTALLDIR" Name="Codex Account Manager">
       <Component Id="Application" Guid="5BE50D14-C7D1-459C-AEB4-868AC80E0745" Win64="yes">
         <File Id="ManagerExe" Source="$(var.Executable)" Name="CodexAccountManager.exe" KeyPath="yes"/>
+        <Shortcut Id="LaunchSelected" Directory="ProgramMenuFolder" Name="ChatGPT (CAM)" Arguments="--open-selected" Target="[#ManagerExe]" WorkingDirectory="INSTALLDIR" Icon="AppIcon"/>
         <Shortcut Id="Launch" Directory="ProgramMenuFolder" Name="Codex Account Manager" Target="[#ManagerExe]" WorkingDirectory="INSTALLDIR" Icon="AppIcon"/>
       </Component>
     </Directory></Directory></Directory><Directory Id="ProgramMenuFolder"/>
       <Directory Id="DesktopFolder"><Component Id="DesktopLink" Guid="E4496B60-C546-458B-9D0A-F2B26CF529E1" Win64="yes">
+        <Shortcut Id="SelectedDesktop" Name="ChatGPT (CAM)" Arguments="--open-selected" Target="[#ManagerExe]" WorkingDirectory="INSTALLDIR" Icon="AppIcon"/>
         <Shortcut Id="LaunchDesktop" Name="Codex Account Manager" Target="[#ManagerExe]" WorkingDirectory="INSTALLDIR" Icon="AppIcon"/>
         <RegistryValue Root="HKCU" Key="Software\CodexAccountManager\Installer" Name="DesktopShortcut" Type="integer" Value="1" KeyPath="yes"/>
       </Component></Directory>

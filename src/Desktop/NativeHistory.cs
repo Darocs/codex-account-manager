@@ -37,11 +37,34 @@ internal sealed partial class Shell
             if(other.Count==0)group.Children.Add(Text(T("Добавьте и откройте второй аккаунт в этом сеансе Windows.","Add and sign in to a second account in this Windows session."),12,"Quiet"));
         }else{
             buttons.Children.Add(Button(T("Синхронизировать сейчас","Sync now"),()=>Run(async()=>{await SyncPair();})));
+            buttons.Children.Add(Button(T("Общие правила…","Shared instructions…"),()=>Run(()=>EditSharedRules(pair))));
             buttons.Children.Add(Button(T("Отключить","Disable"),()=>Run(()=>{
                 historyStatus="";vm.Apply(vm.State with {Preferences=Options with {NativeHistory=null}});return Task.CompletedTask;})));
         }
         if(historyStatus.Length>0)group.Children.Add(Text(historyStatus,13,"Quiet"));
     }
+    private async Task EditSharedRules(SharedPair pair)
+    {
+        var people=new[]{pair.First,pair.Second}.Select(id=>vm.State.Profiles.Single(p=>p.Sid==vm.CurrentSid && p.CodexId==id)).ToArray();
+        var logins=await Task.WhenAll(people.Select(p=>CheckLogin(p,true)));
+        if(NativeHistorySync.Identity(logins[0])!=pair.FirstLogin || NativeHistorySync.Identity(logins[1])!=pair.SecondLogin)throw new InvalidOperationException("HISTORY_ACCOUNT");
+        var docs=SharedInstructions.Read(pair);
+        var fields=new StackPanel();
+        var dialog=Dialog(this,T("Общие правила","Shared instructions"),fields,640,460);
+        fields.Children.Add(Text(string.Join("  ↔  ",people.Select(p=>p.Name)),16));
+        fields.Children.Add(Text(T("Эти инструкции действуют в новых чатах обоих профилей. Для общего входа в Google можно указать @Chrome и использовать один профиль Chrome.",
+            "These instructions apply to new chats in both profiles. To use one Google sign-in, specify @Chrome and use the same Chrome profile."),14,"Quiet"));
+        var editor=new TextBox{Text=docs[0].Rules,AcceptsReturn=true,TextWrapping=TextWrapping.Wrap,Height=180,MaxLength=8000,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
+        if(docs[0].Rules!=docs[1].Rules){
+            fields.Children.Add(Text(T("Тексты различаются. Выберите исходный текст для обоих профилей.","The texts differ. Choose a starting text for both profiles."),14));
+            var choice=new ComboBox{ItemsSource=people.Select(p=>p.Name),SelectedIndex=0};
+            choice.SelectionChanged+=(_,_)=>editor.Text=docs[choice.SelectedIndex].Rules;fields.Children.Add(choice);
+        }
+        fields.Children.Add(editor);
+        dialog.ActionButton(Button(T("Сохранить","Save"),()=>dialog.DialogResult=true,true),120);
+        if(dialog.ShowDialog()==true)SharedInstructions.Save(docs,editor.Text);
+    }
+
     private async Task SyncPair()
     {
         if(Options.NativeHistory is not {} pair)return;
@@ -51,6 +74,9 @@ internal sealed partial class Shell
         var result=await Task.Run(()=>NativeHistorySync.Run(pair,store.Folder,closing.Token),closing.Token);
         historyStatus=T($"Записано: {result.Written}. Без изменений: {result.Unchanged}. Ошибок проверки: {result.Failed}.",
             $"Written: {result.Written}. Unchanged: {result.Unchanged}. Verification errors: {result.Failed}.");
+        if(result.Pending>0)historyStatus+=T($" Отложено переписок: {result.Pending}. Закройте окно получателя и повторите синхронизацию.",
+            $" Chats pending: {result.Pending}. Close the receiving window and sync again.");
+        if(result.Conflicts>0)historyStatus+=T($" Различающихся версий: {result.Conflicts}. Обе сохранены.",$" Conflicts: {result.Conflicts}. Both versions are preserved.");
         if(result.SidebarPending)historyStatus+=T(" Группы обновятся при следующем запуске закрытого профиля через CAM."," Project groups will update when CAM next starts the closed profile.");
         status.Text=historyStatus;if(tab==3)Render();
     }

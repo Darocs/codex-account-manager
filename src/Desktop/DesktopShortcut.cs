@@ -15,7 +15,8 @@ internal static class DesktopShortcut
 #if CAM_SINGLE_FILE
         string? exe = Environment.ProcessPath;
         if (args.Length != 0 || exe == null || IsInstalled(exe)) return true;
-        try { return EnsurePortable(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),exe); }
+        try { string desktop=Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+            return EnsurePortable(desktop,exe) && EnsurePortable(desktop,exe,true); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or COMException or ArgumentException or System.Security.SecurityException) { return false; }
 
 #else
@@ -23,10 +24,12 @@ internal static class DesktopShortcut
 #endif
     }
 
-    internal static bool EnsurePortable(string desktop,string exe)
+    internal static bool EnsurePortable(string desktop,string exe,bool selected=false)
     {
         if (!Path.IsPathFullyQualified(desktop) || !Directory.Exists(desktop)) return false;
-        string path = Path.Combine(desktop, PortableName + ".lnk");
+        string label=selected?"ChatGPT (CAM portable)":PortableName;
+        string arguments=selected?"--open-selected":"";
+        string path = Path.Combine(desktop, label + ".lnk");
         string temporary = Path.Combine(desktop, Guid.NewGuid().ToString("N") + ".lnk");
         var link = (IShellLinkW)new ShellLink();
         try
@@ -38,16 +41,19 @@ internal static class DesktopShortcut
                 file.Load(path, 0);
                 var value = new StringBuilder(32768);
                 link.GetPath(value, value.Capacity, IntPtr.Zero, 4); // SLGP_RAWPATH
-                if (string.Equals(value.ToString(), exe, StringComparison.OrdinalIgnoreCase)) return true;
+                bool same=string.Equals(value.ToString(),exe,StringComparison.OrdinalIgnoreCase);
+                link.GetArguments(value,value.Capacity);
+                if(same && value.ToString()==arguments)return true;
                 link.GetDescription(value, value.Capacity);
-                if (value.ToString() != PortableName) return false;
+                if (value.ToString() != label) return false;
                 link.GetArguments(value, value.Capacity);
-                if (value.Length != 0) return false;
+                if (value.ToString() != arguments) return false;
             }
             link.SetPath(exe);
             link.SetWorkingDirectory(Path.GetDirectoryName(exe)!);
             link.SetIconLocation(exe, 0);
-            link.SetDescription(PortableName);
+            link.SetDescription(label);
+            link.SetArguments(arguments);
             file.Save(temporary, false);
             File.Move(temporary, path, replace);
             return true;
